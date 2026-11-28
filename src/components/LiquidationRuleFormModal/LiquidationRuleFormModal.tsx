@@ -9,12 +9,19 @@ import type {
   LiquidationRuleOperator,
   LiquidationRulePeriod,
 } from "@/types/liquidaciones.types";
+import {
+  AUTO_DISCONTINUE_HELP,
+  AUTO_DISCONTINUE_LABEL,
+  AUTO_DISCONTINUE_UNAVAILABLE,
+  canAutoDiscontinue,
+} from "@/utils/liquidations";
 
 export type LiquidationRuleFormValues = {
   operator: LiquidationRuleOperator;
   value: number;
   periodDays: LiquidationRulePeriod;
   promotionPercent: number;
+  autoDiscontinue: boolean;
 };
 
 export interface LiquidationRuleFormModalProps {
@@ -109,6 +116,12 @@ export function LiquidationRuleFormModal({
           type: "number",
           placeholder: "Ej. 10",
         },
+        {
+          name: "autoDiscontinue",
+          schema: z.boolean(),
+          label: AUTO_DISCONTINUE_LABEL,
+          type: "switch",
+        },
       ] as const),
     [],
   );
@@ -119,6 +132,7 @@ export function LiquidationRuleFormModal({
       value: "",
       periodDays: "",
       promotionPercent: "",
+      autoDiscontinue: false,
     }),
     [],
   );
@@ -176,6 +190,32 @@ export function LiquidationRuleFormModal({
             placeholder="Ej. 10"
             required
           />
+          <form.Subscribe
+            selector={(state) => {
+              const values = (
+                state as {
+                  values?: { operator?: string; promotionPercent?: unknown };
+                }
+              ).values;
+              return canAutoDiscontinue({
+                operator: values?.operator as LiquidationRuleOperator,
+                promotionPercent: Number(values?.promotionPercent) || 0,
+              });
+            }}
+          >
+            {(available) => (
+              <FormField
+                form={form}
+                name="autoDiscontinue"
+                label={AUTO_DISCONTINUE_LABEL}
+                type="switch"
+                disabled={!available}
+                helperText={
+                  available ? AUTO_DISCONTINUE_HELP : AUTO_DISCONTINUE_UNAVAILABLE
+                }
+              />
+            )}
+          </form.Subscribe>
         </Stack>
       )}
     </ModalFormZod>

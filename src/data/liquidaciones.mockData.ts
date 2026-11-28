@@ -138,7 +138,7 @@ const MOCK_RULES_BY_DEPARTMENT: Record<string, LiquidationRule[]> = {
       value: 10,
       periodDays: "30",
       promotionPercent: 15,
-      redLabelEnabled: false,
+      autoDiscontinue: false,
     },
     {
       id: "r2",
@@ -147,7 +147,7 @@ const MOCK_RULES_BY_DEPARTMENT: Record<string, LiquidationRule[]> = {
       value: 10,
       periodDays: "60",
       promotionPercent: 10,
-      redLabelEnabled: true,
+      autoDiscontinue: false,
     },
   ],
   "2": [
@@ -158,7 +158,7 @@ const MOCK_RULES_BY_DEPARTMENT: Record<string, LiquidationRule[]> = {
       value: 5,
       periodDays: "90",
       promotionPercent: 20,
-      redLabelEnabled: true,
+      autoDiscontinue: false,
     },
   ],
 };

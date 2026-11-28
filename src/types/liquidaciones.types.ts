@@ -43,6 +43,17 @@ export interface LiquidatedProductItem {
   liquidationPrice: number;
   discountPercent: number;
   stock: number;
+  /** null for products discontinued before the history existed. */
+  origin: LiquidationOrigin | null;
+}
+
+export interface LiquidationOrigin {
+  automatic: boolean;
+  date: string;
+  /** Rule that sent it, e.g. "Menos de 2 ventas en 30 días". */
+  rule: string | null;
+  /** Low rotation discount it had before. */
+  promotionPercent: number | null;
 }
 
 export interface PaginatedLiquidatedProducts {
@@ -80,7 +91,7 @@ export interface LiquidationRule {
   value: number;
   periodDays: LiquidationRulePeriod;
   promotionPercent: number;
-  redLabelEnabled: boolean;
+  autoDiscontinue: boolean;
 }
 
 export interface DepartmentDetail {

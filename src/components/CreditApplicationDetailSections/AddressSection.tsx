@@ -7,6 +7,7 @@ import type { CreditApplicationDetail } from "@/types/solicitud-credito-detail.t
 import { theme } from "@/styles/theme";
 import { formatStreetAddressLine } from "@/utils/address";
 import { StreetAddressFields } from "@/components/CreditApplicationForm/StreetAddressFields";
+import { googleMapsBrowserApiKey } from "@/config/maps";
 
 const GoogleMapReact = dynamic<GoogleMapReactProps>(() => import("google-map-react"), { ssr: false });
 
@@ -14,8 +15,6 @@ const DEFAULT_MAP_CENTER = {
   lat: 19.432608,
   lng: -99.133209,
 };
-
-const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY;
 
 const RESIDENCE_TIME_UNIT_LABELS: Record<"months" | "years", string> = {
   months: "Meses",
@@ -174,11 +173,11 @@ export function AddressSection({ detail }: AddressSectionProps) {
               overflow: "hidden",
             }}
           >
-            {GOOGLE_MAPS_API_KEY ? (
+            {googleMapsBrowserApiKey ? (
               <>
                 {markerPosition ? (
                   <GoogleMapReact
-                    bootstrapURLKeys={{ key: GOOGLE_MAPS_API_KEY }}
+                    bootstrapURLKeys={{ key: googleMapsBrowserApiKey }}
                     center={markerPosition}
                     defaultCenter={DEFAULT_MAP_CENTER}
                     defaultZoom={13}
@@ -195,7 +194,7 @@ export function AddressSection({ detail }: AddressSectionProps) {
                   </GoogleMapReact>
                 ) : (
                   <GoogleMapReact
-                    bootstrapURLKeys={{ key: GOOGLE_MAPS_API_KEY }}
+                    bootstrapURLKeys={{ key: googleMapsBrowserApiKey }}
                     center={DEFAULT_MAP_CENTER}
                     defaultCenter={DEFAULT_MAP_CENTER}
                     defaultZoom={13}
@@ -232,7 +231,7 @@ export function AddressSection({ detail }: AddressSectionProps) {
             ) : (
               <Stack height="100%" alignItems="center" justifyContent="center" px={2}>
                 <Typography variant="body2" color="text.secondary" textAlign="center">
-                  Configura `GOOGLE_MAPS_API_KEY` en el entorno para visualizar el mapa.
+                  Configura `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` en el entorno para visualizar el mapa.
                 </Typography>
               </Stack>
             )}

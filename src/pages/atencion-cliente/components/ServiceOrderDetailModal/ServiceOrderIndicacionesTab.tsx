@@ -124,7 +124,8 @@ export function ServiceOrderIndicacionesTab({
   ]);
 
   const showReplaceAddressField =
-    indicaciones.replacementBy === "foly" &&
+    (indicaciones.replacementBy === "foly" ||
+      indicaciones.replacementBy === "proveedor") &&
     indicaciones.warehouseIntake === "logistica_foly";
 
   const supplierAuthFiles: UploadedFileItem[] =
@@ -422,6 +423,81 @@ export function ServiceOrderIndicacionesTab({
               />
             </RadioGroupResponsive>
           </Stack>
+
+          {indicaciones.replacementBy === "proveedor" && (
+            <>
+              <Stack spacing={1}>
+                <SectionLabel>
+                  ¿Quién realizará la logística / recolección?
+                </SectionLabel>
+                <RadioGroupResponsive>
+                  <RadioButton
+                    value="logistica_proveedor"
+                    label="Logística del Proveedor"
+                    checked={
+                      indicaciones.warehouseIntake === "logistica_proveedor"
+                    }
+                    onChange={() =>
+                      onChange({
+                        warehouseIntake: "logistica_proveedor",
+                        branchId: null,
+                        address: "",
+                      })
+                    }
+                    disabled={disabled}
+                    fullWidth={isMobile}
+                  />
+                  <RadioButton
+                    value="logistica_foly"
+                    label="Logística Foly"
+                    checked={indicaciones.warehouseIntake === "logistica_foly"}
+                    onChange={() =>
+                      onChange({
+                        warehouseIntake: "logistica_foly",
+                        address: indicaciones.address || customerAddress,
+                      })
+                    }
+                    disabled={disabled}
+                    fullWidth={isMobile}
+                  />
+                </RadioGroupResponsive>
+              </Stack>
+
+              {showReplaceAddressField && (
+                <FormSelect
+                  label="Domicilio en donde se recolectará el artículo"
+                  options={addressOptions}
+                  value={indicaciones.address || customerAddress}
+                  onChange={(event) =>
+                    onChange({ address: String(event.target.value) })
+                  }
+                  disabled={disabled}
+                />
+              )}
+
+              {indicaciones.warehouseIntake === "logistica_foly" && (
+                <FormAutocomplete
+                  label="Sucursal donde se recuperará el artículo"
+                  options={branchOptions}
+                  value={
+                    indicaciones.branchId != null
+                      ? String(indicaciones.branchId)
+                      : ""
+                  }
+                  onChange={(value) => {
+                    onChange({ branchId: value ? Number(value) : null });
+                  }}
+                  disabled={disabled || branchesQuery.isPending}
+                  placeholder="Buscar sucursal"
+                  noOptionsText={
+                    branchesQuery.isError
+                      ? "No se pudieron cargar sucursales"
+                      : "Sin sucursales"
+                  }
+                />
+              )}
+            </>
+          )}
 
           {indicaciones.replacementBy === "foly" && (
             <>

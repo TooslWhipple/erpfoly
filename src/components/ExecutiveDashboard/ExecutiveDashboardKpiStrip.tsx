@@ -100,12 +100,21 @@ export function ExecutiveDashboardKpiStrip({
                   {formatKpiValue(kpi)}
                 </Typography>
 
-                {typeof kpi.changePercent === "number" ? (
+              <Stack spacing={0.25}>
+                {typeof kpi.changePercent === "number" && (
                   <Stack direction="row" spacing={0.5} alignItems="center">
                     <Typography
                       variant="caption"
                       fontWeight={600}
-                      color={hasPositiveChange ? "success.main" : "error.main"}
+                      color={
+                        kpi.id === "overdue_portfolio"
+                          ? hasPositiveChange
+                            ? "error.main"
+                            : "success.main"
+                          : hasPositiveChange
+                            ? "success.main"
+                            : "error.main"
+                      }
                     >
                       {hasPositiveChange ? "+" : ""}
                       {kpi.changePercent}%
@@ -116,14 +125,16 @@ export function ExecutiveDashboardKpiStrip({
                       </Typography>
                     )}
                   </Stack>
-                ) : kpi.subtitle ? (
+                )}
+                {kpi.subtitle && (
                   <Typography
                     variant="caption"
                     color={isWarning ? "error.main" : "text.secondary"}
                   >
                     {kpi.subtitle}
                   </Typography>
-                ) : null}
+                )}
+              </Stack>
               </KpiCardContainer>
             </Grid>
           );

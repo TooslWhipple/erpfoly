@@ -1,4 +1,5 @@
 import { googleMapsBrowserApiKey } from "@/config/maps";
+import { geocodeFirstResult } from "@/utils/load-google-maps";
 
 const API_KEY = googleMapsBrowserApiKey;
 
@@ -36,27 +37,23 @@ export async function geocodeAddress(
   if (!addressParts.trim()) return null;
 
   try {
-    const response = await fetch(
-      `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
-        addressParts
-      )}&key=${API_KEY}`
-    );
-    const data = await response.json();
+    const result = await geocodeFirstResult({ address: addressParts });
+    const location = result?.geometry?.location;
 
-    if (data.status !== "OK" || !data.results?.length) {
+    if (!result || !location) {
       return null;
     }
 
-    const result = data.results[0];
-    const location = result.geometry?.location;
+    const lat = location.lat();
+    const lng = location.lng();
 
-    if (!location?.lat || !location?.lng) {
+    if (!lat || !lng) {
       return null;
     }
 
     return {
-      lat: location.lat,
-      lng: location.lng,
+      lat,
+      lng,
       formattedAddress: result.formatted_address,
     };
   } catch {

@@ -157,6 +157,8 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"catalogos-tipos-transaccion": "catalogos.tipos-transaccion",
 	"catalogos-polizas-sistema": "catalogos.polizas-sistema",
 	"catalogos-polizas": "catalogos.polizas",
+	"reportes": "reportes",
+	"reportes-dashboard-ejecutivo": "reportes",
 };
 
 const DERIVED_SCREEN_SUFFIXES = ["-nuevo", "-detalle"] as const;

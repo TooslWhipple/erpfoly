@@ -10,9 +10,10 @@ import {
   HeartHandshake,
   ShoppingCart,
 } from "@/components/Icons";
-import { BanknoteArrowDown, Calculator, LifeBuoy, PackageCheck, Receipt } from "lucide-react";
+import { BanknoteArrowDown, BarChart3, Calculator, LifeBuoy, PackageCheck, Receipt } from "lucide-react";
 import {
   QUOTATIONS_READ,
+  REPORTS_READ,
   SALES_READ,
   TRASPASOS_READ,
   TRASPASOS_INCIDENTS_READ,
@@ -307,6 +308,18 @@ export const NAV_ITEMS: NavItem[] = [
       { label: "Roles", path: "/catalogos/roles", requirement: { permission: CATALOG_ROLES_READ } },
       { label: "Usuarios", path: "/catalogos/usuarios", requirement: { permission: CATALOG_USERS_READ } },
       { label: "Vendedores", path: "/catalogos/vendedores", requirement: { permission: CATALOG_SELLERS_READ } },
+    ],
+  },
+  {
+    label: "Reportería",
+    path: "/reporteria",
+    icon: <BarChart3 size={ICON_SIZE} />,
+    subItems: [
+      {
+        label: "Dashboard Ejecutivo",
+        path: "/reporteria/dashboard-ejecutivo",
+        requirement: { permission: REPORTS_READ },
+      },
     ],
   },
   {

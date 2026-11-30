@@ -1,9 +1,7 @@
 import { useMemo } from "react";
 import {
   FormHelperText,
-  Grid,
   Stack,
-  Switch,
   Typography,
   useMediaQuery,
 } from "@mui/material";
@@ -15,7 +13,6 @@ import {
   FormSelect,
   FormTextField,
   RadioButton,
-  RadioButtonGroup,
 } from "@/components";
 import { FileUpload } from "@/components/FileUpload";
 import type { UploadedFileItem } from "@/components/FileUpload";
@@ -30,10 +27,8 @@ import type { ServiceOrderIndicaciones } from "@/types/atencion-cliente.types";
 import { indicacionesPatchForAction } from "@/types/atencion-cliente.types";
 import {
   AlertBox,
-  CostSection,
   RadioGroupResponsive,
   SectionLabel,
-  SwitchRow,
 } from "@/styles/atencion-cliente.styles";
 
 const TODAY_YMD = () => dayjs().format("YYYY-MM-DD");
@@ -259,79 +254,6 @@ export function ServiceOrderIndicacionesTab({
               }
             />
           )}
-
-          <CostSection>
-            <SwitchRow>
-              <Typography variant="body2" fontWeight={500}>
-                ¿Agregar costo?
-              </Typography>
-              <Switch
-                checked={indicaciones.addCost}
-                onChange={(_, checked) => onChange({ addCost: checked })}
-                disabled={disabled}
-                color="primary"
-              />
-            </SwitchRow>
-
-            {
-              indicaciones.addCost && (
-                <Grid container spacing={2} alignItems="flex-end">
-                  <Grid size={{ xs: 12, sm: 3 }}>
-                    <FormTextField
-                      label="Horas"
-                      type="number"
-                      value={String(indicaciones.hours)}
-                      onChange={(event) =>
-                        onChange({
-                          hours: Math.max(0, Number(event.target.value) || 0),
-                        })
-                      }
-                      disabled={disabled}
-                      inputProps={{ min: 0, step: 1 }}
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <FormTextField
-                      label="Costo"
-                      type="number"
-                      value={String(indicaciones.cost)}
-                      onChange={(event) =>
-                        onChange({
-                          cost: Math.max(0, Number(event.target.value) || 0),
-                        })
-                      }
-                      disabled={disabled}
-                      inputProps={{ min: 0, step: 0.01 }}
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12 }}>
-                    <Stack spacing={1}>
-                      <Typography variant="body2" color="text.secondary">Asignar costo a</Typography>
-                      <RadioButtonGroup>
-                        <RadioButton
-                          value="proveedor"
-                          label="Proveedor"
-                          checked={indicaciones.costAssignedTo === "proveedor"}
-                          onChange={() =>
-                            onChange({ costAssignedTo: "proveedor" })
-                          }
-                          disabled={disabled}
-                          size="small"
-                        />
-                        <RadioButton
-                          value="foly"
-                          label="Foly"
-                          checked={indicaciones.costAssignedTo === "foly"}
-                          onChange={() => onChange({ costAssignedTo: "foly" })}
-                          disabled={disabled}
-                          size="small"
-                        />
-                      </RadioButtonGroup>
-                    </Stack>
-                  </Grid>
-                </Grid>
-              )}
-          </CostSection>
 
           <Stack spacing={1}>
             <SectionLabel>Lugar de reparación</SectionLabel>

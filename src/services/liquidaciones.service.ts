@@ -7,6 +7,7 @@ import type {
   PaginatedLiquidatedProducts,
   PaginatedPriceSuggestions,
 } from "@/types/liquidaciones.types";
+import { canAutoDiscontinue } from "@/utils/liquidations";
 
 const BASE = "/liquidations";
 
@@ -85,8 +86,7 @@ export async function saveDepartmentRules(
         value: rule.value,
         periodDays: rule.periodDays,
         promotionPercent: rule.promotionPercent,
-        // Low rotation never prints the red label; the API still requires the field.
-        redLabelEnabled: false,
+        autoDiscontinue: rule.autoDiscontinue && canAutoDiscontinue(rule),
       })),
     }),
   );

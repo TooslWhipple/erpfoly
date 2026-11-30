@@ -101,3 +101,21 @@ export const RuleActions = styled(Box)(({ theme }) => ({
     width: "100%",
   },
 }));
+
+export const RuleAutoDiscontinue = styled(Box)(({ theme }) => ({
+  flexBasis: "100%",
+  minWidth: 0,
+  paddingLeft: theme.spacing(5.5),
+  "& .MuiFormControlLabel-root": {
+    marginLeft: 0,
+    marginRight: 0,
+    alignItems: "center",
+    gap: theme.spacing(1),
+  },
+  "& .MuiFormControlLabel-label": {
+    color: theme.palette.text.secondary,
+  },
+  [theme.breakpoints.down("md")]: {
+    paddingLeft: 0,
+  },
+}));

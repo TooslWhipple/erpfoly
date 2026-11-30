@@ -43,6 +43,7 @@ import {
 } from "@/styles/inventario/departamento.styles";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { INVENTORY_LIQUIDATIONS_UPDATE } from "@/lib/permissions";
+import { canAutoDiscontinue } from "@/utils/liquidations";
 import { Box, Button, Skeleton, Stack, TextField, Typography } from "@mui/material";
 
 type PageState = "loading" | "success" | "empty" | "error" | "not_found";
@@ -57,7 +58,7 @@ function serializeRules(rules: LiquidationRule[]): string {
       value: rule.value,
       periodDays: rule.periodDays,
       promotionPercent: rule.promotionPercent,
-      redLabelEnabled: rule.redLabelEnabled,
+      autoDiscontinue: rule.autoDiscontinue,
     })),
   );
 }
@@ -281,6 +282,14 @@ export default function DepartamentoLiquidacionesPage() {
     },
     [],
   );
+  const handleRuleAutoDiscontinueChange = useCallback(
+    (ruleId: string, value: boolean) => {
+      setRules((prev) =>
+        prev.map((r) => (r.id === ruleId ? { ...r, autoDiscontinue: value } : r)),
+      );
+    },
+    [],
+  );
   const handleRuleDelete = useCallback((ruleId: string) => {
     setRules((prev) => withRuleOrder(prev.filter((r) => r.id !== ruleId)));
   }, []);
@@ -303,7 +312,7 @@ export default function DepartamentoLiquidacionesPage() {
             value: values.value,
             periodDays: values.periodDays,
             promotionPercent: values.promotionPercent,
-            redLabelEnabled: false,
+            autoDiscontinue: values.autoDiscontinue && canAutoDiscontinue(values),
           },
         ]),
       );
@@ -577,6 +586,7 @@ export default function DepartamentoLiquidacionesPage() {
                       onValueChange={handleRuleValueChange}
                       onPeriodChange={handleRulePeriodChange}
                       onPromotionChange={handleRulePromotionChange}
+                      onAutoDiscontinueChange={handleRuleAutoDiscontinueChange}
                       onDelete={handleRuleDelete}
                       onViewActivity={
                         rule.id.startsWith("tmp-")

@@ -1,6 +1,5 @@
 import { Stack, Switch, Typography, useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { ExternalLink } from "lucide-react";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -25,7 +24,6 @@ import type {
 import { hasOtherUncancelledArticles } from "@/types/atencion-cliente.types";
 import {
   AlertBox,
-  AlertLinkButton,
   RadioGroupResponsive,
   SectionLabel,
   SwitchRow,
@@ -40,7 +38,6 @@ export interface ServiceOrderSolucionTabProps {
   articles: InvoiceArticle[];
   disabled?: boolean;
   onChange: (patch: Partial<ServiceOrderSolucion>) => void;
-  onGoToCancelInvoice?: () => void;
 }
 
 function catalogItemIdString(item: { id: string | number }): string {
@@ -58,7 +55,6 @@ export function ServiceOrderSolucionTab({
   articles,
   disabled = false,
   onChange,
-  onGoToCancelInvoice,
 }: ServiceOrderSolucionTabProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -92,7 +88,6 @@ export function ServiceOrderSolucionTab({
   const isCancelSale = action === "cancelar_venta";
   const needsOtherArticlesCancelled =
     isCancelSale && hasOtherUncancelledArticles(articles, currentArticleId);
-  const canPromptInvoiceCancel = isCancelSale && !needsOtherArticlesCancelled;
   const showAuthorizedOnly =
     isCancelSale &&
     recoveryReceiver === "no_se_recoge" &&
@@ -120,25 +115,6 @@ export function ServiceOrderSolucionTab({
           <AlertBox tone="warning">
             Deberás cancelar los demás artículos de la factura para proceder con
             una cancelación.
-          </AlertBox>
-        )}
-
-        {canPromptInvoiceCancel && (
-          <AlertBox tone="info">
-            <Stack spacing={0.5} sx={{ width: "100%" }}>
-              <Typography variant="body2">
-                Puedes cancelar la factura desde el detalle de la factura
-              </Typography>
-              {onGoToCancelInvoice && (
-                <AlertLinkButton
-                  onClick={onGoToCancelInvoice}
-                  endIcon={<ExternalLink size={14} />}
-                  disabled={disabled}
-                >
-                  Ir a cancelar factura
-                </AlertLinkButton>
-              )}
-            </Stack>
           </AlertBox>
         )}
 

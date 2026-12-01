@@ -39,6 +39,11 @@ export interface SaleCancellationSummary {
   newTotal: number;
 }
 
+/** Return of a service order item; the fee is shown unwaived. */
+export interface ServiceOrderCancellationPreview extends SaleCancellationSummary {
+  hasClient: boolean;
+}
+
 export interface SaleCancellationPreviewLine {
   saleItemId: number;
   productCode: string;

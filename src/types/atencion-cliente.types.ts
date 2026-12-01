@@ -196,6 +196,9 @@ export interface ServiceOrder {
   solucion: ServiceOrderSolucion;
   folio?: string;
   recoverySheetId?: string | null;
+  cancellationRequestedAt?: string | null;
+  /** `null` when the request predates the 20% fee rule (settled as waived). */
+  cancellationPenaltyWaived?: boolean | null;
 }
 
 export interface UpdateServiceOrderPayload {
@@ -302,6 +305,7 @@ export function indicacionesPatchForAction(
     ...base,
     recoveryReceiver: "chofer",
     damageDescription: current.damageDescription,
+    scheduledDate: "",
   };
 }
 

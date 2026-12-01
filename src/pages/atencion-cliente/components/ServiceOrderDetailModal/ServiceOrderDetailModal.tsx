@@ -9,13 +9,17 @@ import {
   Typography,
 } from "@mui/material";
 import { ChevronDown, CircleDotDashed } from "lucide-react";
-import { ConfirmModal, SideModal, TabFilters } from "@/components";
+import { useQueryClient } from "@tanstack/react-query";
+import { SideModal, TabFilters } from "@/components";
+import {
+  SupervisorCredentialsDialog,
+  type SupervisorCredentials,
+} from "@/components/SupervisorCredentialsDialog";
 import {
   getServiceOrderById,
   updateServiceOrder,
   updateServiceOrderStatus,
 } from "@/services/service-orders.service";
-import { isHighPrivilegeRoleCode } from "@/constants/role-codes";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canUpdateCustomerSupportRepair } from "@/lib/permissions";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -42,6 +46,7 @@ import {
 import { ServiceOrderQuejaTab } from "./ServiceOrderQuejaTab";
 import { ServiceOrderIndicacionesTab } from "./ServiceOrderIndicacionesTab";
 import { ServiceOrderSolucionTab } from "./ServiceOrderSolucionTab";
+import { ServiceOrderCancellationSummary } from "./ServiceOrderCancellationSummary";
 import { theme } from "@/styles/theme";
 
 export type ServiceOrderDetailTab = "queja" | "indicaciones" | "solucion";
@@ -76,13 +81,18 @@ function cancellationFieldErrors(
   };
 }
 
+/** Saved waiver decision; requests before the 20% fee rule were waived. */
+function waivedOnRequest(order: ServiceOrder): boolean {
+  if (!order.cancellationRequestedAt) return false;
+  return order.cancellationPenaltyWaived ?? true;
+}
+
 export interface ServiceOrderDetailModalProps {
   open: boolean;
   serviceOrderId: string | null;
   invoice: InvoiceDetail;
   onClose: () => void;
   onSuccess?: () => void;
-  onRequestCancelInvoice?: () => void;
   /** Tab to open when the order loads. Defaults to "queja". */
   initialTab?: ServiceOrderDetailTab;
   /** Prefills Indicaciones action in local draft (not persisted until save). */
@@ -95,15 +105,14 @@ export function ServiceOrderDetailModal({
   invoice,
   onClose,
   onSuccess,
-  onRequestCancelInvoice,
   initialTab = "queja",
   initialIndicacionesAction,
 }: ServiceOrderDetailModalProps) {
   const showSuccess = useSnackbarStore((state) => state.showSuccess);
   const showError = useSnackbarStore((state) => state.showError);
-  const { hasPermission, user } = usePermissions();
+  const queryClient = useQueryClient();
+  const { hasPermission } = usePermissions();
   const canUpdate = canUpdateCustomerSupportRepair(hasPermission);
-  const canCancelSale = isHighPrivilegeRoleCode(user?.role);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -111,7 +120,9 @@ export function ServiceOrderDetailModal({
   const [draft, setDraft] = useState<ServiceOrder | null>(null);
   const [statusMenuAnchor, setStatusMenuAnchor] =
     useState<null | HTMLElement>(null);
-  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [waivePenalty, setWaivePenalty] = useState(false);
   const [cancelErrors, setCancelErrors] =
     useState<CancelFieldErrors>(EMPTY_CANCEL_ERRORS);
 
@@ -139,6 +150,7 @@ export function ServiceOrderDetailModal({
         };
       }
       setDraft(next);
+      setWaivePenalty(waivedOnRequest(order));
       setActiveTab(initialTab);
     } catch (error) {
       console.error("[ServiceOrderDetailModal] Error loading order:", error);
@@ -156,7 +168,9 @@ export function ServiceOrderDetailModal({
     if (!open) {
       setDraft(null);
       setStatusMenuAnchor(null);
-      setConfirmCancelOpen(false);
+      setAuthOpen(false);
+      setAuthError(null);
+      setWaivePenalty(false);
       setCancelErrors(EMPTY_CANCEL_ERRORS);
     }
   }, [open, serviceOrderId, loadOrder]);
@@ -207,6 +221,9 @@ export function ServiceOrderDetailModal({
       showError(result.error?.message || "No se pudo actualizar el estado.");
     }
   };
+
+  const requestingCancel =
+    draft?.indicaciones.action === "cancelar_venta" && !draft.recoverySheetId;
 
   const handleSave = async () => {
     if (!draft) return;
@@ -306,10 +323,6 @@ export function ServiceOrderDetailModal({
       }
     }
 
-    const requestingCancel =
-      canCancelSale &&
-      ind.action === "cancelar_venta" &&
-      !draft.recoverySheetId;
     if (requestingCancel) {
       const errors = cancellationFieldErrors(ind);
       setCancelErrors(errors);
@@ -317,16 +330,19 @@ export function ServiceOrderDetailModal({
         setActiveTab("indicaciones");
         return;
       }
-      setConfirmCancelOpen(true);
+      setAuthError(null);
+      setAuthOpen(true);
       return;
     }
 
     setCancelErrors(EMPTY_CANCEL_ERRORS);
-    await persistOrder(false);
+    await persistOrder();
   };
 
-  const persistOrder = async (requestingCancel: boolean) => {
+  /** Without credentials it only saves; with them it also requests the cancellation. */
+  const persistOrder = async (credentials?: SupervisorCredentials) => {
     if (!draft) return;
+    const withCancellation = credentials !== undefined;
     setSaving(true);
     try {
       const result = await updateServiceOrder(
@@ -338,24 +354,39 @@ export function ServiceOrderDetailModal({
           indicaciones: draft.indicaciones,
           solucion: draft.solucion,
         },
-        { requestCancellation: requestingCancel },
+        {
+          requestCancellation: credentials
+            ? {
+                authorization: {
+                  username: credentials.username,
+                  password: credentials.password,
+                },
+                waivePenalty,
+              }
+            : undefined,
+        },
       );
       if (result.error || !result.data) {
-        showError(
+        const message =
           result.error?.message ||
-            "No se pudieron guardar los cambios. Intenta de nuevo.",
-        );
+          "No se pudieron guardar los cambios. Intenta de nuevo.";
+        if (withCancellation) setAuthError(message);
+        else showError(message);
         return;
       }
 
       const updated = result.data;
       setDraft(updated);
-      setConfirmCancelOpen(false);
+      setWaivePenalty(waivedOnRequest(updated));
+      setAuthOpen(false);
       setCancelErrors(EMPTY_CANCEL_ERRORS);
+      void queryClient.invalidateQueries({
+        queryKey: ["service-order-cancellation-preview", updated.id],
+      });
 
       if (updated.solucion.isSolved || updated.status === "finalizada") {
         showSuccess("Orden de servicio cerrada");
-      } else if (requestingCancel) {
+      } else if (withCancellation) {
         showSuccess(
           "Cancelación solicitada. El saldo se abona al recibir el artículo.",
         );
@@ -471,9 +502,7 @@ export function ServiceOrderDetailModal({
                   disabled={saving || loading || !canUpdate}>
                   {saving ? (
                     <CircularProgress size={16} color="inherit" />
-                  ) : canCancelSale &&
-                    draft.indicaciones.action === "cancelar_venta" &&
-                    !draft.recoverySheetId ? (
+                  ) : requestingCancel ? (
                     "Solicitar cancelación"
                   ) : (
                     "Guardar cambios"
@@ -514,7 +543,17 @@ export function ServiceOrderDetailModal({
                   indicaciones={draft.indicaciones}
                   customerAddress={draft.customerAddress}
                   disabled={saving}
-                  canRequestCancellation={canCancelSale}
+                  cancellationSummary={
+                    draft.status !== "finalizada" ? (
+                      <ServiceOrderCancellationSummary
+                        serviceOrderId={draft.id}
+                        waivePenalty={waivePenalty}
+                        locked={!requestingCancel}
+                        disabled={saving}
+                        onWaivePenaltyChange={setWaivePenalty}
+                      />
+                    ) : undefined
+                  }
                   cancelErrors={cancelErrors}
                   onChange={patchIndicaciones}
                 />
@@ -530,10 +569,6 @@ export function ServiceOrderDetailModal({
                   articles={invoice.articles}
                   disabled={saving}
                   onChange={patchSolucion}
-                  onGoToCancelInvoice={() => {
-                    onClose();
-                    onRequestCancelInvoice?.();
-                  }}
                 />
               }
             </Stack>
@@ -557,17 +592,25 @@ export function ServiceOrderDetailModal({
           ))}
       </Menu>
 
-      <ConfirmModal
-        open={confirmCancelOpen}
-        type="warning"
-        title="Solicitar cancelación"
-        description="Se creará la hoja de recuperación. El saldo a favor se abona hasta que almacén reciba el artículo."
-        confirmLabel="Solicitar cancelación"
-        cancelLabel="Volver"
-        loading={saving}
-        onClose={() => setConfirmCancelOpen(false)}
-        onConfirm={() => persistOrder(true)}
-      />
+      {authOpen ? (
+        <SupervisorCredentialsDialog
+          open
+          title="Autorización de gerente"
+          description={`Un gerente de la sucursal o un administrador autoriza la cancelación${waivePenalty ? " y la condonación del cargo" : ""}. Se creará la hoja de recuperación y el saldo a favor se abona cuando almacén reciba el artículo.`}
+          confirmLabel="Autorizar cancelación"
+          loading={saving}
+          error={authError}
+          onClose={() => {
+            if (saving) return;
+            setAuthOpen(false);
+            setAuthError(null);
+          }}
+          onConfirm={(credentials) => {
+            setAuthError(null);
+            void persistOrder(credentials);
+          }}
+        />
+      ) : null}
     </>
   );
 }

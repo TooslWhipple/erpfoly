@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   FormHelperText,
   Stack,
@@ -37,8 +37,8 @@ export interface ServiceOrderIndicacionesTabProps {
   indicaciones: ServiceOrderIndicaciones;
   customerAddress: string;
   disabled?: boolean;
-  /** Gerente o administrador. Quien no lo sea no puede elegir cancelar. */
-  canRequestCancellation?: boolean;
+  /** Fee breakdown and waiver shown in the "Cancelar venta" form. */
+  cancellationSummary?: ReactNode;
   cancelErrors?: {
     damage: string;
     intake: string;
@@ -57,7 +57,7 @@ export function ServiceOrderIndicacionesTab({
   indicaciones,
   customerAddress,
   disabled = false,
-  canRequestCancellation = false,
+  cancellationSummary,
   cancelErrors,
   onChange,
 }: ServiceOrderIndicacionesTabProps) {
@@ -164,16 +164,14 @@ export function ServiceOrderIndicacionesTab({
             disabled={disabled}
             fullWidth={isMobile}
           />
-          {(canRequestCancellation || action === "cancelar_venta") && (
-            <RadioButton
-              value="cancelar_venta"
-              label="Cancelar venta"
-              checked={action === "cancelar_venta"}
-              onChange={() => handleActionChange("cancelar_venta")}
-              disabled={disabled || !canRequestCancellation}
-              fullWidth={isMobile}
-            />
-          )}
+          <RadioButton
+            value="cancelar_venta"
+            label="Cancelar venta"
+            checked={action === "cancelar_venta"}
+            onChange={() => handleActionChange("cancelar_venta")}
+            disabled={disabled}
+            fullWidth={isMobile}
+          />
         </RadioGroupResponsive>
       </Stack>
 
@@ -643,9 +641,11 @@ export function ServiceOrderIndicacionesTab({
       {action === "cancelar_venta" && (
         <>
           <AlertBox tone="warning">
-            Solicitar la cancelación crea la hoja de recuperación. El saldo a
-            favor se abona cuando almacén confirma que recibió el artículo.
+            Solicitar la cancelación requiere la autorización de un gerente y
+            crea la hoja de recuperación. El saldo a favor se abona cuando
+            almacén confirma que recibió el artículo.
           </AlertBox>
+          {cancellationSummary}
           {indicaciones.recoveryReceiver && !indicaciones.warehouseIntake ? (
             <AlertBox tone="info">
               Registro anterior de recolección. Queda solo como consulta y no
@@ -659,7 +659,7 @@ export function ServiceOrderIndicacionesTab({
             onChange={(event) =>
               onChange({ damageDescription: event.target.value })
             }
-            disabled={disabled || !canRequestCancellation}
+            disabled={disabled}
             placeholder="Describe el desperfecto del artículo"
             error={Boolean(cancelErrors?.damage)}
             helperText={cancelErrors?.damage || undefined}
@@ -675,7 +675,7 @@ export function ServiceOrderIndicacionesTab({
                 onChange={() =>
                   onChange({ warehouseIntake: "cliente_entrega", address: "" })
                 }
-                disabled={disabled || !canRequestCancellation}
+                disabled={disabled}
                 error={Boolean(cancelErrors?.intake)}
                 block
               />
@@ -689,7 +689,7 @@ export function ServiceOrderIndicacionesTab({
                     address: indicaciones.address || customerAddress,
                   })
                 }
-                disabled={disabled || !canRequestCancellation}
+                disabled={disabled}
                 error={Boolean(cancelErrors?.intake)}
                 block
               />
@@ -706,7 +706,7 @@ export function ServiceOrderIndicacionesTab({
               label="Domicilio de recolección"
               value={indicaciones.address}
               onChange={(event) => onChange({ address: event.target.value })}
-              disabled={disabled || !canRequestCancellation}
+              disabled={disabled}
               placeholder="Calle, número y colonia"
               error={Boolean(cancelErrors?.address)}
               helperText={cancelErrors?.address || undefined}
@@ -717,7 +717,7 @@ export function ServiceOrderIndicacionesTab({
             label="Observaciones"
             value={indicaciones.observations}
             onChange={(event) => onChange({ observations: event.target.value })}
-            disabled={disabled || !canRequestCancellation}
+            disabled={disabled}
             multiline
             minRows={3}
             placeholder="Ingrese"

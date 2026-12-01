@@ -271,7 +271,6 @@ export default function InvoiceDetailPage() {
                   void loadInvoice(id);
                 }
               }}
-              onRequestCancelInvoice={handleOpenCancelInvoice}
             />
           }
         </MainContent>

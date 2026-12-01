@@ -12,6 +12,7 @@ import type {
   ServiceOrderStatus,
   UpdateServiceOrderPayload,
 } from "@/types/atencion-cliente.types";
+import type { ServiceOrderCancellationPreview } from "@/types/saleCancellation.types";
 
 const BASE = "/service-orders";
 
@@ -52,7 +53,11 @@ function flattenUpdate(payload: UpdateServiceOrderPayload) {
     repairPlace: payload.indicaciones?.repairPlace,
     warehouseIntake: payload.indicaciones?.warehouseIntake || null,
     address: payload.indicaciones?.address,
-    scheduledDate: payload.indicaciones?.scheduledDate,
+    // Cancelar no agenda fecha. Si se reenvía la de una reparación previa, el API la rechaza.
+    scheduledDate:
+      payload.indicaciones?.action === "cancelar_venta"
+        ? ""
+        : payload.indicaciones?.scheduledDate,
     damageDescription: payload.indicaciones?.damageDescription,
     authorizedById: payload.indicaciones?.authorizedById,
     instructionsObservations: payload.indicaciones?.observations,
@@ -109,10 +114,24 @@ export async function getServiceOrderByArticleId(
   return result.data;
 }
 
+export async function getServiceOrderCancellationPreview(
+  serviceOrderId: string,
+): Promise<ApiResult<ServiceOrderCancellationPreview>> {
+  return get<ServiceOrderCancellationPreview>(
+    `${BASE}/${serviceOrderId}/cancellation-preview`,
+    { skipGlobalErrorToast: true },
+  );
+}
+
+export interface ServiceOrderCancellationRequest {
+  authorization: { username: string; password: string };
+  waivePenalty: boolean;
+}
+
 export async function updateServiceOrder(
   serviceOrderId: string,
   payload: UpdateServiceOrderPayload,
-  options?: { requestCancellation?: boolean },
+  options?: { requestCancellation?: ServiceOrderCancellationRequest },
 ): Promise<ApiResult<ServiceOrder>> {
   const body = flattenUpdate(payload);
   const letter = payload.solucion?.acceptanceLetterFile;
@@ -150,9 +169,10 @@ export async function updateServiceOrder(
   }
 
   if (options?.requestCancellation) {
+    const { authorization, waivePenalty } = options.requestCancellation;
     const requested = await post<ServiceOrder>(
       `${BASE}/${serviceOrderId}/request-cancellation`,
-      undefined,
+      { authorization, waivePenalty: waivePenalty || undefined },
       { skipGlobalErrorToast: true },
     );
     if (requested.error) {

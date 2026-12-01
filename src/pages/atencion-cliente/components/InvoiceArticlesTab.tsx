@@ -67,13 +67,11 @@ function formatCurrency(value: number): string {
 export interface InvoiceArticlesTabProps {
   invoice: InvoiceDetail;
   onRefresh?: () => void;
-  onRequestCancelInvoice?: () => void;
 }
 
 export function InvoiceArticlesTab({
   invoice,
   onRefresh,
-  onRequestCancelInvoice,
 }: InvoiceArticlesTabProps) {
   const router = useRouter();
   const showError = useSnackbarStore((state) => state.showError);
@@ -295,7 +293,6 @@ export function InvoiceArticlesTab({
         invoice={invoice}
         onClose={handleCloseDetail}
         onSuccess={onRefresh}
-        onRequestCancelInvoice={onRequestCancelInvoice}
       />
     </>
   );

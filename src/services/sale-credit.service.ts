@@ -1,5 +1,6 @@
-import { get, post } from "@/lib/axios";
-import type { ApiResult, PaginatedRowsResponse } from "@/lib/axios";
+import axios from "axios";
+import { api, get, post } from "@/lib/axios";
+import type { ApiResult, AxiosConfigWithSkipToast } from "@/lib/axios";
 
 export interface SaleCreditInstallment {
   id: number;
@@ -188,6 +189,21 @@ export interface CascadePaymentResult {
   late_fee_applied: number;
   credits: CascadePaymentCreditResult[];
   message: string;
+  receipt?: { id: number; folio: string } | null;
+}
+
+export interface ClientPaymentReceiptDetail {
+  id: number;
+  folio: string;
+  totalAmount: number;
+  dateLabel: string;
+  clientName: string;
+  clientPhone: string;
+  paidInstallments: number;
+  totalInstallments: number;
+  creditsAffectedCount: number;
+  allocations: { label: string; amount: number }[];
+  payment_ids: number[];
 }
 
 export async function registerCascadePayment(
@@ -195,6 +211,90 @@ export async function registerCascadePayment(
   payload: CascadePaymentPayload,
 ): Promise<ApiResult<CascadePaymentResult>> {
   return post<CascadePaymentResult>(`/sale-credits/client/${clientId}/cascade-payment`, payload);
+}
+
+async function blobFromPdfResponse(data: unknown, fallbackMessage: string): Promise<Blob> {
+  if (data instanceof Blob) {
+    const looksJson =
+      data.type.includes("application/json") || data.type.includes("text/plain");
+    if (looksJson) {
+      const text = await data.text();
+      try {
+        const json = JSON.parse(text) as {
+          error?: { message?: string };
+          message?: string;
+        };
+        throw new Error(json.error?.message ?? json.message ?? fallbackMessage);
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new Error(fallbackMessage);
+        }
+        throw error;
+      }
+    }
+    return data.type.includes("pdf")
+      ? data
+      : new Blob([data], { type: "application/pdf" });
+  }
+
+  return new Blob([data as BlobPart], { type: "application/pdf" });
+}
+
+export async function getClientPaymentReceipt(
+  clientId: number,
+  receiptId: number,
+): Promise<ApiResult<ClientPaymentReceiptDetail>> {
+  return get<ClientPaymentReceiptDetail>(
+    `/sale-credits/client/${clientId}/receipts/${receiptId}`,
+  );
+}
+
+export async function downloadClientPaymentReceiptById(
+  clientId: number,
+  receiptId: number,
+): Promise<Blob> {
+  const response = await api.get(
+    `/sale-credits/client/${clientId}/receipts/${receiptId}/pdf`,
+    {
+      responseType: "blob",
+      skipGlobalErrorToast: true,
+    } as AxiosConfigWithSkipToast,
+  );
+  return blobFromPdfResponse(response.data, "No se pudo descargar el comprobante");
+}
+
+export async function downloadClientPaymentReceiptPdf(
+  clientId: number,
+  paymentIds: number[],
+): Promise<Blob> {
+  if (paymentIds.length === 0) {
+    throw new Error("No hay abonos para generar el comprobante");
+  }
+
+  try {
+    const response = await api.get(
+      `/sale-credits/client/${clientId}/payments/receipt`,
+      {
+        params: { paymentIds: paymentIds.join(",") },
+        responseType: "blob",
+        skipGlobalErrorToast: true,
+      } as AxiosConfigWithSkipToast,
+    );
+    return blobFromPdfResponse(
+      response.data,
+      "No se pudo generar el comprobante",
+    );
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+      return blobFromPdfResponse(
+        error.response.data,
+        "No se pudo generar el comprobante",
+      );
+    }
+    throw error instanceof Error
+      ? error
+      : new Error("No se pudo generar el comprobante");
+  }
 }
 
 function buildSaleCreditUrl(params: Record<string, unknown>): string {

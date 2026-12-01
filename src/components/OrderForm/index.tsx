@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/router";
 import {
   Alert,
@@ -9,14 +9,13 @@ import {
   Typography,
   useTheme,
   Stack,
-  Skeleton,
   Grid,
 } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import {
   Breadcrumbs,
   TableCrud,
-  ProductSuggestionCard,
+  SuggestionsCarousel,
   AddArticleToOrderModal,
 } from "@/components";
 import SelectedItemsPanel from "@/components/SelectedItemsPanel";
@@ -27,8 +26,9 @@ import type {
   ProductSuggestion,
   SelectedOrderItem,
   OrderFullDetail,
+  ProductSupplierPurchaseContext,
+  UpdateAgreedPricePayload,
 } from "@/types/orders.types";
-import type { CostHistoryEntry } from "@/components";
 import type { BranchCatalogItem } from "@/services/branches.service";
 import { unwrapOrThrow } from "@/lib/axios";
 import {
@@ -38,20 +38,28 @@ import {
 } from "@/services/productos.service";
 import {
   getSuggestionsBySupplier,
-  getProductCostHistory,
+  getProductSupplierPurchaseContext,
+  updateProductSupplierAgreedPrice,
   getOrderFull,
   updateOrderWithItems,
   getSuggestions,
 } from "@/services/orders.service";
 import { getMainWarehouse } from "@/services/branches.service";
+import { getTransfer, updateTransfer } from "@/services/transfers.service";
+import {
+  getTransferQuantityFeedback,
+  type TransferQuantityFeedback,
+} from "@/utils/transfers";
+import type { UpdateTransferPayload } from "@/types/transfers.types";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import {
-  SuggestionsList,
   StockCell,
   Card,
   StickySidebarGrid,
 } from "@/styles/pedidos/nuevo.styles";
 import { Search } from "lucide-react";
+import { usePermissions } from "@/hooks/usePermissions";
+import { ORDERS_CREATE, TRASPASOS_CREATE } from "@/lib/permissions";
 interface ArticleRow extends Article {
   image?: string;
 }
@@ -105,7 +113,8 @@ export default function OrderForm({
 }: OrderFormProps) {
   const router = useRouter();
   const theme = useTheme();
-  const { showError } = useSnackbarStore();
+  const { showError, showSuccess } = useSnackbarStore();
+  const { hasPermission } = usePermissions();
   const orderType =
     propOrderType ??
     (router.query.orderType as "external" | "internal" | undefined) ??
@@ -124,12 +133,19 @@ export default function OrderForm({
   const [suggestions, setSuggestions] = useState<ProductSuggestion[]>([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [articlesSortField, setArticlesSortField] = useState<string | null>(
+    null,
+  );
+  const [articlesSortOrder, setArticlesSortOrder] = useState<"asc" | "desc">(
+    "desc",
+  );
   const [addArticleModalOpen, setAddArticleModalOpen] = useState(false);
   const [selectedArticle, setSelectedArticle] = useState<ArticleRow | null>(
     null,
   );
-  const [costHistory, setCostHistory] = useState<CostHistoryEntry[]>([]);
-  const [costHistoryLoading, setCostHistoryLoading] = useState(false);
+  const [purchaseContext, setPurchaseContext] =
+    useState<ProductSupplierPurchaseContext | null>(null);
+  const [purchaseContextLoading, setPurchaseContextLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState<SelectedOrderItem[]>([]);
   const [orderLoading, setOrderLoading] = useState(mode === "edit");
   const [originalOrder, setOriginalOrder] = useState<OrderFullDetail | null>(
@@ -142,6 +158,12 @@ export default function OrderForm({
     return orderType;
   }, [mode, originalOrder, orderType]);
   const isInternalOrder = effectiveOrderType === "internal";
+  // `pedidos-nuevo.view` opens the form to browse only: without the create
+  // permission of the order type there is no way to continue to confirmation.
+  const canSubmitOrder =
+    mode === "edit" ||
+    hasPermission(isInternalOrder ? TRASPASOS_CREATE : ORDERS_CREATE);
+
   const isEditLocked =
     mode === "edit" && !!originalOrder && originalOrder.status !== "pending";
   const resolvedSupplierId =
@@ -208,7 +230,10 @@ export default function OrderForm({
   const loadOrder = async (id: number) => {
     setOrderLoading(true);
     try {
-      const result = await getOrderFull(id);
+      const result =
+        effectiveOrderType === "internal"
+          ? await getTransfer(id)
+          : await getOrderFull(id);
       const orderData = result.data;
       if (orderData) {
         setOriginalOrder(orderData);
@@ -296,33 +321,90 @@ export default function OrderForm({
     };
     fetchSuggestions();
   }, [sourceEntityId, effectiveOrderType]);
+  const destinationBranchId = Number(branch?.id);
   const { data: productRows, isFetching: articlesFetching } = useQuery({
     queryKey: [
       effectiveOrderType === "external"
         ? "products-by-supplier"
         : "products-by-branch",
       sourceEntityId,
+      effectiveOrderType === "internal" ? destinationBranchId : null,
+      effectiveOrderType === "internal" && mode === "edit" ? orderId : null,
     ],
     queryFn: async () => {
       if (effectiveOrderType === "external") {
         return unwrapOrThrow(await getProductsBySupplier(sourceEntityId));
       }
-      return unwrapOrThrow(await getProductsByBranch(sourceEntityId));
+      return unwrapOrThrow(
+        await getProductsByBranch(
+          sourceEntityId,
+          Number.isFinite(destinationBranchId) ? destinationBranchId : undefined,
+          mode === "edit" && orderId && orderId > 0 ? orderId : undefined,
+        ),
+      );
     },
-    enabled: sourceEntityId > 0,
+    enabled:
+      sourceEntityId > 0 &&
+      (effectiveOrderType !== "internal" || destinationBranchId > 0),
     staleTime: 30_000,
   });
   const articles = useMemo<ArticleRow[]>(
     () => (productRows ?? []).map(mapProductBySupplierToArticleRow),
     [productRows],
   );
+  const transferFeedbackByProduct = useMemo(() => {
+    const feedback = new Map<number, TransferQuantityFeedback>();
+    if (!isInternalOrder) return feedback;
+    const quantityByProduct = new Map<number, number>();
+    for (const item of selectedItems) {
+      quantityByProduct.set(
+        item.productId,
+        (quantityByProduct.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+    for (const row of productRows ?? []) {
+      const quantity = quantityByProduct.get(row.id);
+      if (quantity === undefined || row.destinationRemaining === undefined) {
+        continue;
+      }
+      const result = getTransferQuantityFeedback(
+        quantity,
+        {
+          remaining: row.destinationRemaining,
+          minStock: row.destinationMinStock ?? 0,
+          stock: row.destinationStock ?? 0,
+          inTransit: row.destinationInTransit ?? 0,
+        },
+        {
+          destinationName: branch?.name,
+          originName: originBranch?.name,
+          originStock: row.inStock,
+        },
+      );
+      if (result) feedback.set(row.id, result);
+    }
+    return feedback;
+  }, [isInternalOrder, selectedItems, productRows, branch?.name, originBranch?.name]);
+  const hasCapacityErrors = useMemo(
+    () =>
+      Array.from(transferFeedbackByProduct.values()).some(
+        (f) => f.level === "error",
+      ),
+    [transferFeedbackByProduct],
+  );
   const filteredArticles = useMemo<ArticleRow[]>(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
-    if (!normalizedQuery) return articles;
-    return articles.filter((article) =>
-      articleMatchesQuery(article, normalizedQuery),
+    const filtered = !normalizedQuery
+      ? articles
+      : articles.filter((article) =>
+          articleMatchesQuery(article, normalizedQuery),
+        );
+    if (articlesSortField !== "stock") return filtered;
+    const direction = articlesSortOrder === "asc" ? 1 : -1;
+    return [...filtered].sort(
+      (a, b) => (Number(a.stock) - Number(b.stock)) * direction,
     );
-  }, [articles, searchQuery]);
+  }, [articles, searchQuery, articlesSortField, articlesSortOrder]);
   const isSearchActive = searchQuery.trim().length > 0;
   const articlesLoading = sourceEntityId > 0 && articlesFetching;
   const emptyArticlesMessage = isSearchActive
@@ -333,6 +415,13 @@ export default function OrderForm({
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(event.target.value);
   };
+  const handleArticlesSortChange = useCallback(
+    (field: string, order: "asc" | "desc") => {
+      setArticlesSortField(field);
+      setArticlesSortOrder(order);
+    },
+    [],
+  );
   const handleAddArticle = async (article: ArticleRow) => {
     if (isInternalOrder) {
       handleAddToOrder({
@@ -346,26 +435,54 @@ export default function OrderForm({
       return;
     }
     setSelectedArticle(article);
+    setPurchaseContext(null);
     setAddArticleModalOpen(true);
-    setCostHistoryLoading(true);
+    setPurchaseContextLoading(true);
     try {
       const productId = Number(article.id);
-      if (Number.isFinite(productId) && productId > 0) {
-        const result = await getProductCostHistory(productId);
+      if (
+        Number.isFinite(productId) &&
+        productId > 0 &&
+        sourceEntityId > 0
+      ) {
+        const result = await getProductSupplierPurchaseContext(
+          productId,
+          sourceEntityId,
+          mode === "edit" && orderId && orderId > 0
+            ? { excludeOrderId: orderId }
+            : undefined,
+        );
         if (result.data) {
-          setCostHistory(result.data);
+          setPurchaseContext(result.data);
         } else {
-          setCostHistory([]);
+          setPurchaseContext(null);
         }
       } else {
-        setCostHistory([]);
+        setPurchaseContext(null);
       }
     } catch (error) {
-      console.error("[OrderForm] Error fetching cost history:", error);
-      setCostHistory([]);
+      console.error("[OrderForm] Error fetching purchase context:", error);
+      setPurchaseContext(null);
     } finally {
-      setCostHistoryLoading(false);
+      setPurchaseContextLoading(false);
     }
+  };
+  const handleSaveAgreedPrice = async (payload: UpdateAgreedPricePayload) => {
+    if (!selectedArticle || sourceEntityId <= 0) return false;
+    const productId = Number(selectedArticle.id);
+    if (!Number.isFinite(productId) || productId <= 0) return false;
+    const result = await updateProductSupplierAgreedPrice(
+      productId,
+      sourceEntityId,
+      payload,
+    );
+    if (result.error || !result.data) {
+      showError(result.error?.message ?? "No se pudo guardar el precio vigente.");
+      return false;
+    }
+    setPurchaseContext(result.data);
+    showSuccess("Precio vigente actualizado.");
+    return true;
   };
   const handleAddToOrder = (item: OrderItem) => {
     const productId = Number(item.articleId);
@@ -392,6 +509,8 @@ export default function OrderForm({
         quantity: item.quantity,
         unitPrice: item.unitPrice,
         totalPrice: item.totalPrice,
+        currency: item.currency,
+        exchangeRate: item.exchangeRate,
       };
       setSelectedItems([...selectedItems, newSelectedItem]);
     }
@@ -423,7 +542,7 @@ export default function OrderForm({
   const handleCloseAddArticleModal = () => {
     setAddArticleModalOpen(false);
     setSelectedArticle(null);
-    setCostHistory([]);
+    setPurchaseContext(null);
   };
   const handleAddFromSuggestion = (suggestion: ProductSuggestion) => {
     const article = articles.find((a) => a.folio === suggestion.sku);
@@ -432,11 +551,10 @@ export default function OrderForm({
     }
   };
   const handleContinue = async () => {
-    if (selectedItems.length === 0) return;
+    if (selectedItems.length === 0 || hasCapacityErrors) return;
     if (mode === "create") {
       if (effectiveOrderType === "external") {
         const orderData = {
-          orderType: "external" as const,
           supplierId: supplier?.id,
           supplierName: supplier?.name,
           items: selectedItems.map((item) => ({
@@ -446,18 +564,19 @@ export default function OrderForm({
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             totalPrice: item.totalPrice,
+            currency: item.currency,
+            exchangeRate: item.exchangeRate,
           })),
           total: selectedItems.reduce((sum, item) => sum + item.totalPrice, 0),
         };
-        sessionStorage.setItem("newOrderData", JSON.stringify(orderData));
-        router.push("/traspasos/nuevo/confirmar");
+        sessionStorage.setItem("newPedidoData", JSON.stringify(orderData));
+        router.push("/pedidos/nuevo/confirmar");
       } else {
         if (originBranch && branch && originBranch.id === Number(branch.id)) {
           showError("La sucursal de origen y destino deben ser distintas.");
           return;
         }
         const orderData = {
-          orderType: "internal" as const,
           branchId: branch?.id,
           branchName: branch?.name,
           originBranchId: originBranch ? String(originBranch.id) : undefined,
@@ -472,7 +591,7 @@ export default function OrderForm({
           })),
           total: selectedItems.reduce((sum, item) => sum + item.totalPrice, 0),
         };
-        sessionStorage.setItem("newOrderData", JSON.stringify(orderData));
+        sessionStorage.setItem("newTraspasoData", JSON.stringify(orderData));
         router.push("/traspasos/nuevo/confirmar");
       }
     } else if (mode === "edit" && orderId) {
@@ -487,10 +606,22 @@ export default function OrderForm({
           product_id: item.productId,
           requested_quantity: item.quantity,
           unit_price: item.unitPrice,
+          currency: item.currency,
+          exchange_rate: item.exchangeRate,
+        })),
+      };
+      const transferPayload: UpdateTransferPayload = {
+        items: selectedItems.map((item) => ({
+          product_id: item.productId,
+          requested_quantity: item.quantity,
+          unit_price: item.unitPrice,
         })),
       };
       try {
-        const result = await updateOrderWithItems(orderId, payload);
+        const result =
+          effectiveOrderType === "internal"
+            ? await updateTransfer(orderId, transferPayload)
+            : await updateOrderWithItems(orderId, payload);
         if (result.data) {
           const returnUrl =
             originalOrder?.order_type === "internal"
@@ -514,65 +645,74 @@ export default function OrderForm({
       : originBranch && branch
         ? `${originBranch.name} → ${branch.name}`
         : branch?.name;
+  const isInternal =
+    mode === "create"
+      ? effectiveOrderType === "internal"
+      : originalOrder?.order_type === "internal";
+  const listLabel = isInternal ? "Traspasos" : "Pedidos";
+  const listHref = isInternal ? "/traspasos" : "/pedidos";
   const breadcrumbs: BreadcrumbItem[] =
     mode === "create"
       ? [
           {
-            label: "Traspasos",
-            href: effectiveOrderType === "internal" ? "/traspasos" : "/pedidos",
+            label: listLabel,
+            href: listHref,
           },
           {
             label: truncatedName(displayName),
             href:
-              displayName && branch
-                ? effectiveOrderType === "internal"
+              displayName &&
+              (isInternal ? branch : supplier)
+                ? isInternal
                   ? `/traspasos?branch=${branch?.id}`
                   : `/pedidos?supplier=${supplier?.id}`
                 : undefined,
           },
           {
-            label:
-              effectiveOrderType === "internal"
-                ? "Nuevo traspaso"
-                : "Nuevo pedido",
+            label: isInternal ? "Nuevo traspaso" : "Nuevo pedido",
           },
         ]
       : [
           {
-            label: "Traspasos",
-            href:
-              originalOrder?.order_type === "internal"
-                ? "/traspasos"
-                : "/pedidos",
+            label: listLabel,
+            href: listHref,
           },
           {
             label: originalOrder?.folio
-              ? `Pedido ${originalOrder.folio}`
+              ? `${isInternal ? "Traspaso" : "Pedido"} ${originalOrder.folio}`
               : "...",
             href: originalOrder
-              ? originalOrder.order_type === "internal"
+              ? isInternal
                 ? `/traspasos/${originalOrder.id}`
                 : `/pedidos/${originalOrder.id}`
               : undefined,
           },
           {
-            label: "Editar pedido",
+            label: isInternal ? "Editar traspaso" : "Editar pedido",
           },
         ];
   const pageTitle =
     mode === "create"
-      ? effectiveOrderType === "internal"
+      ? isInternal
         ? "Nuevo traspaso"
         : "Nuevo pedido"
-      : `Editar pedido ${originalOrder?.folio ?? ""}`;
+      : `${isInternal ? "Editar traspaso" : "Editar pedido"} ${originalOrder?.folio ?? ""}`;
   const columns: Column<ArticleRow>[] = [
     {
       id: "name",
       label: "Nombre",
-      size: "lg",
+      width: 272,
+      minWidth: 272,
+      flexGrow: true,
+      resizable: true,
       truncate: true,
       format: (value, row) => (
-        <Stack direction="row" alignItems="center" spacing={1.5}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          spacing={1.5}
+          sx={{ minWidth: 0, width: "100%" }}
+        >
           {row.image ? (
             <Box
               component="img"
@@ -601,8 +741,13 @@ export default function OrderForm({
           )}
           <Typography
             variant="body2"
+            noWrap
+            title={String(value)}
             sx={{
               flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
             }}
           >
             {String(value)}
@@ -613,42 +758,60 @@ export default function OrderForm({
     {
       id: "folio",
       label: "Folio",
-      size: "sm",
+      width: 144,
+      minWidth: 144,
+      resizable: true,
     },
     {
       id: "salesYear",
       label: "Vtas en el año",
       type: "number",
-      size: "sm",
+      width: 112,
+      minWidth: 112,
+      headerWrap: true,
+      resizable: true,
       align: "center",
     },
     {
       id: "salesLastMonth",
       label: "Vtas Mes anterior",
       type: "number",
-      size: "sm",
+      width: 112,
+      minWidth: 112,
+      headerWrap: true,
+      resizable: true,
       align: "center",
     },
     {
       id: "salesCurrentMonth",
       label: "Vtas en el mes",
       type: "number",
-      size: "sm",
+      width: 112,
+      minWidth: 112,
+      headerWrap: true,
+      resizable: true,
       align: "center",
     },
     {
       id: "inRepair",
       label: "En reparación",
       type: "number",
-      size: "sm",
+      width: 112,
+      minWidth: 112,
+      headerWrap: true,
+      resizable: true,
       align: "center",
     },
     {
       id: "stock",
       label: "Existencia",
       type: "number",
-      size: "md",
+      width: 112,
+      minWidth: 112,
+      headerWrap: true,
+      resizable: true,
       align: "center",
+      sortable: true,
       format: (value) => {
         const stock = Number(value);
         const isLowStock = stock <= 2;
@@ -659,14 +822,18 @@ export default function OrderForm({
       id: "pendingSupply",
       label: "Por surtir",
       type: "number",
-      size: "sm",
+      width: 88,
+      minWidth: 72,
+      headerWrap: true,
+      resizable: true,
       align: "center",
     },
     {
       id: "add",
       label: "Pedido",
       type: "button",
-      size: "md",
+      width: 120,
+      resizable: false,
       buttonLabel: "Agregar",
       buttonVariant: "white",
       onButtonClick: (row) => handleAddArticle(row),
@@ -749,29 +916,11 @@ export default function OrderForm({
                 pendiente.
               </Alert>
             )}
-            <SuggestionsList>
-              {suggestionsLoading
-                ? [1, 2, 3, 4].map((i) => (
-                    <Skeleton
-                      key={i}
-                      variant="rectangular"
-                      style={{
-                        borderRadius: "12px",
-                        flex: "1 1 272px",
-                        minWidth: "272px",
-                        maxWidth: "272px",
-                        height: "304px",
-                      }}
-                    />
-                  ))
-                : suggestions.map((suggestion) => (
-                    <ProductSuggestionCard
-                      key={suggestion.id}
-                      product={suggestion}
-                      onAdd={handleAddFromSuggestion}
-                    />
-                  ))}
-            </SuggestionsList>
+            <SuggestionsCarousel
+              suggestions={suggestions}
+              loading={suggestionsLoading}
+              onAdd={handleAddFromSuggestion}
+            />
             <Card>
               <Stack spacing={1}>
                 <Typography variant="h5">Todos los artículos</Typography>
@@ -804,6 +953,11 @@ export default function OrderForm({
               loading={articlesLoading}
               emptyMessage={emptyArticlesMessage}
               rowKey="id"
+              hidePagination
+              resizable
+              sortField={articlesSortField ?? undefined}
+              sortOrder={articlesSortOrder}
+              onSortChange={handleArticlesSortChange}
             />
           </Stack>
         </Grid>
@@ -818,10 +972,13 @@ export default function OrderForm({
             items={selectedItems}
             onQuantityChange={handleQuantityChange}
             onRemove={handleRemoveItem}
-            onContinue={handleContinue}
+            onContinue={canSubmitOrder ? handleContinue : undefined}
             continueLabel={mode === "edit" ? "Guardar cambios" : "Continuar"}
             hidePrices={isInternalOrder}
-            disabled={isEditLocked}
+            disabled={isEditLocked || hasCapacityErrors}
+            getItemFeedback={(item) =>
+              transferFeedbackByProduct.get(item.productId) ?? null
+            }
           />
         </StickySidebarGrid>
       </Grid>
@@ -832,7 +989,9 @@ export default function OrderForm({
           onClose={handleCloseAddArticleModal}
           article={selectedArticle}
           onAddToOrder={handleAddToOrder}
-          costHistory={costHistory}
+          purchaseContext={purchaseContext}
+          loading={purchaseContextLoading}
+          onSaveAgreedPrice={handleSaveAgreedPrice}
         />
       )}
     </>

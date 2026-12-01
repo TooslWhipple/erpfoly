@@ -1,4 +1,11 @@
-export type RouteStatus = "scheduled" | "in_progress" | "completed" | "cancelled";
+export type RouteStatus =
+  | "scheduled"
+  | "published"
+  | "in_progress"
+  | "paused"
+  | "completed"
+  | "incomplete"
+  | "cancelled";
 export type RouteType = "deliveries" | "scheduled";
 
 export interface RouteOriginBranch {
@@ -54,6 +61,8 @@ export interface RouteScheduledStop {
   sequence: number;
 }
 
+export type LogisticZoneCoverage = "IN_ZONE" | "OUT_OF_COVERAGE" | "UNCONFIGURED";
+
 export interface SuggestedItemToAdd {
   id: string;
   sourceType: "sale" | "order";
@@ -63,8 +72,14 @@ export interface SuggestedItemToAdd {
   orderNumber: string;
   articleName: string;
   zone: string;
+  zoneId?: number | null;
+  zoneColor?: string | null;
+  zoneCoverage?: LogisticZoneCoverage;
   scheduledDate: string;
   destinationBranch: string | null;
+  recoverySheetId?: number | null;
+  pickupAddress?: string | null;
+  hasCoordinates?: boolean;
 }
 
 /** Item eligible to be added to a route (general list, per-item) */
@@ -77,13 +92,20 @@ export interface OrderToAdd {
   orderNumber: string;
   articleName: string;
   zone: string;
+  zoneId?: number | null;
+  zoneColor?: string | null;
+  zoneCoverage?: LogisticZoneCoverage;
   scheduledDate: string;
   destinationBranch: string | null;
+  recoverySheetId?: number | null;
+  pickupAddress?: string | null;
+  hasCoordinates?: boolean;
 }
 
 export interface AvailableOrdersResponse {
   suggested: SuggestedItemToAdd[];
   orders: OrderToAdd[];
+  recoveries: OrderToAdd[];
   suggestedCount: number;
   ordersCount: number;
   recoveriesCount: number;
@@ -93,6 +115,7 @@ export interface AddRoutePointPayload {
   origin: "sale" | "order";
   origin_id: number;
   item_ids: number[];
+  recovery_sheet_id?: number;
 }
 
 export interface RoutePerson {
@@ -101,13 +124,22 @@ export interface RoutePerson {
   role: "driver" | "assistant";
 }
 
+export interface RouteVehicle {
+  id: number;
+  brand: string;
+  model: string;
+  plate: string;
+  label: string;
+}
+
 export interface RouteDetail extends RouteSummary {
   routeType?: RouteType;
   scheduledDate: string | null;
   originBranch: RouteOriginBranch | null;
   scheduledStops: RouteScheduledStop[];
   driverName: string;
-  vehicleInfo: string;
+  vehicleId: number | null;
+  vehicle: RouteVehicle | null;
   orders: RouteOrder[];
   driver: RoutePerson | null;
   assistants: RoutePerson[];

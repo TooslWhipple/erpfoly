@@ -2,17 +2,24 @@ import type { Dispatch, SetStateAction } from "react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 
 import type { NewRouteFormValues } from "@/components";
-import { getApiErrorMessage, unwrapOrThrow } from "@/lib/axios";
+import dayjs from "@/lib/dayjs";
+import { getApiErrorMessage, unwrapOrThrow, type ApiError } from "@/lib/axios";
+import { formatPublishRouteFailure } from "@/utils/route-publish-readiness";
 import {
   addAssistantToRoute,
   addOrdersToRoute,
+  addScheduledStop,
   assignDriverToRoute,
+  assignVehicleToRoute,
   createRoute,
   deleteCartaPorteDocument,
+  fetchRouteDetail,
+  publishRoute,
   removeAssistantFromRoute,
   removeDriverFromRoute,
   removeRoutePoint,
   removeRoutePointItem,
+  removeScheduledStop,
   uploadCartaPorte,
 } from "@/services/rutas.service";
 import type { RouteDetailApi } from "@/types/rutas-api.types";
@@ -24,7 +31,7 @@ interface UseRouteMutationsParams {
   routeDateStr: string;
   showSuccess: (message: string) => void;
   showError: (message: string) => void;
-  setSelectedRouteId: (id: number) => void;
+  onRouteCreated: (route: RouteDetailApi) => void;
   setActiveTab: (tab: string) => void;
   setNewRouteModalOpen: (open: boolean) => void;
   setPendingCartaLocalFile: (file: File | undefined) => void;
@@ -36,7 +43,7 @@ export function useRouteMutations({
   routeDateStr,
   showSuccess,
   showError,
-  setSelectedRouteId,
+  onRouteCreated,
   setActiveTab,
   setNewRouteModalOpen,
   setPendingCartaLocalFile,
@@ -48,9 +55,15 @@ export function useRouteMutations({
       return unwrapOrThrow(res);
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
+      const createdDateStr = data.scheduled_date
+        ? dayjs(data.scheduled_date).format("YYYY-MM-DD")
+        : routeDateStr;
+      queryClient.invalidateQueries({ queryKey: ["routes", createdDateStr] });
+      if (createdDateStr !== routeDateStr) {
+        queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
+      }
       queryClient.setQueryData<RouteDetailApi>(["route-detail", data.id], data);
-      setSelectedRouteId(data.id);
+      onRouteCreated(data);
       setActiveTab(getDefaultTabForRouteType(data.route_type));
       showSuccess("Ruta creada correctamente.");
       setNewRouteModalOpen(false);
@@ -209,6 +222,39 @@ export function useRouteMutations({
     },
   });
 
+  const assignVehicleMutation = useMutation({
+    mutationFn: async ({
+      routeId,
+      vehicleId,
+    }: {
+      routeId: number;
+      vehicleId: number | null;
+    }) => {
+      const res = await assignVehicleToRoute(routeId, vehicleId);
+      return unwrapOrThrow(res);
+    },
+    onSuccess: (data, vars) => {
+      queryClient.setQueryData<RouteDetailApi>(
+        ["route-detail", vars.routeId],
+        data,
+      );
+      queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
+      showSuccess(
+        vars.vehicleId == null
+          ? "Vehículo desasignado correctamente."
+          : "Vehículo asignado correctamente.",
+      );
+    },
+    onError: (err) => {
+      const detail = getApiErrorMessage(err);
+      showError(
+        detail
+          ? `No se pudo actualizar el vehículo: ${detail}`
+          : "No se pudo actualizar el vehículo.",
+      );
+    },
+  });
+
   const removeDriverMutation = useMutation({
     mutationFn: async ({ routeId }: { routeId: number }) => {
       const res = await removeDriverFromRoute(routeId);
@@ -221,6 +267,14 @@ export function useRouteMutations({
       );
       queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
       showSuccess("Chofer eliminado correctamente.");
+    },
+    onError: (err) => {
+      const detail = getApiErrorMessage(err);
+      showError(
+        detail
+          ? `No se pudo eliminar el chofer: ${detail}`
+          : "No se pudo eliminar el chofer.",
+      );
     },
   });
 
@@ -243,6 +297,14 @@ export function useRouteMutations({
       queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
       showSuccess("Ayudante agregado correctamente.");
     },
+    onError: (err) => {
+      const detail = getApiErrorMessage(err);
+      showError(
+        detail
+          ? `No se pudo agregar el ayudante: ${detail}`
+          : "No se pudo agregar el ayudante.",
+      );
+    },
   });
 
   const removeAssistantMutation = useMutation({
@@ -263,6 +325,132 @@ export function useRouteMutations({
       );
       queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
       showSuccess("Ayudante eliminado correctamente.");
+    },
+    onError: (err) => {
+      const detail = getApiErrorMessage(err);
+      showError(
+        detail
+          ? `No se pudo eliminar el ayudante: ${detail}`
+          : "No se pudo eliminar el ayudante.",
+      );
+    },
+  });
+
+  const addScheduledStopMutation = useMutation({
+    mutationFn: async ({
+      routeId,
+      branchId,
+    }: {
+      routeId: number;
+      branchId: number;
+      branchName: string;
+    }) => {
+      const res = await addScheduledStop(routeId, branchId);
+      return unwrapOrThrow(res);
+    },
+    onMutate: async ({ routeId, branchId, branchName }) => {
+      await queryClient.cancelQueries({ queryKey: ["route-detail", routeId] });
+      const previous = queryClient.getQueryData<RouteDetailApi>([
+        "route-detail",
+        routeId,
+      ]);
+      if (previous) {
+        const activeStops = previous.scheduled_stops ?? [];
+        const maxSequence = activeStops.reduce(
+          (max, stop) => Math.max(max, stop.sequence),
+          0,
+        );
+        queryClient.setQueryData<RouteDetailApi>(["route-detail", routeId], {
+          ...previous,
+          scheduled_stops: [
+            ...activeStops,
+            {
+              id: -Date.now(),
+              branch_id: branchId,
+              name: branchName,
+              sequence: maxSequence + 1,
+            },
+          ],
+        });
+      }
+      return { previous };
+    },
+    onError: (err, vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(["route-detail", vars.routeId], ctx.previous);
+      }
+      const detail = getApiErrorMessage(err);
+      showError(
+        detail
+          ? `No se pudo agregar la sucursal: ${detail}`
+          : "No se pudo agregar la sucursal.",
+      );
+    },
+    onSuccess: (data, vars) => {
+      queryClient.setQueryData<RouteDetailApi>(
+        ["route-detail", vars.routeId],
+        data,
+      );
+      queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
+      showSuccess("Sucursal agregada a la ruta.");
+    },
+  });
+
+  const removeScheduledStopMutation = useMutation({
+    mutationFn: async ({
+      routeId,
+      stopId,
+    }: {
+      routeId: number;
+      stopId: number;
+      branchId: number;
+    }) => {
+      const res = await removeScheduledStop(routeId, stopId);
+      return unwrapOrThrow(res);
+    },
+    onMutate: async ({ routeId, stopId, branchId }) => {
+      await queryClient.cancelQueries({ queryKey: ["route-detail", routeId] });
+      const previous = queryClient.getQueryData<RouteDetailApi>([
+        "route-detail",
+        routeId,
+      ]);
+      if (previous) {
+        const nextOrders = previous.orders.filter(
+          (o) => o.destination_branch_id !== branchId,
+        );
+        queryClient.setQueryData<RouteDetailApi>(["route-detail", routeId], {
+          ...previous,
+          scheduled_stops: (previous.scheduled_stops ?? []).filter(
+            (stop) => stop.id !== stopId,
+          ),
+          orders: nextOrders,
+          article_count: nextOrders.reduce(
+            (sum, o) => sum + o.items.length,
+            0,
+          ),
+          point_count: nextOrders.length,
+        });
+      }
+      return { previous };
+    },
+    onError: (err, vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(["route-detail", vars.routeId], ctx.previous);
+      }
+      const detail = getApiErrorMessage(err);
+      showError(
+        detail
+          ? `No se pudo quitar la sucursal: ${detail}`
+          : "No se pudo quitar la sucursal.",
+      );
+    },
+    onSuccess: (data, vars) => {
+      queryClient.setQueryData<RouteDetailApi>(
+        ["route-detail", vars.routeId],
+        data,
+      );
+      queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
+      showSuccess("Sucursal quitada de la ruta.");
     },
   });
 
@@ -315,6 +503,34 @@ export function useRouteMutations({
       );
       queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
       showSuccess("Pedido removido de la ruta.");
+    },
+  });
+
+  const publishRouteMutation = useMutation({
+    mutationFn: async ({ routeId }: { routeId: number }) => {
+      const published = await publishRoute(routeId);
+      unwrapOrThrow(published);
+      const detail = await fetchRouteDetail(routeId);
+      return unwrapOrThrow(detail);
+    },
+    onSuccess: (data, vars) => {
+      queryClient.setQueryData<RouteDetailApi>(
+        ["route-detail", vars.routeId],
+        data,
+      );
+      queryClient.invalidateQueries({ queryKey: ["routes", routeDateStr] });
+      showSuccess("Ruta publicada correctamente.");
+    },
+    onError: (err) => {
+      const api =
+        err instanceof Error
+          ? (err as Error & { apiError?: ApiError }).apiError
+          : undefined;
+      const detail = getApiErrorMessage(err);
+      const fallback = detail
+        ? `No se pudo publicar la ruta: ${detail}`
+        : "No se pudo publicar la ruta.";
+      showError(formatPublishRouteFailure(api, fallback));
     },
   });
 
@@ -390,10 +606,14 @@ export function useRouteMutations({
     uploadCartaMutation,
     deleteCartaMutation,
     assignDriverMutation,
+    assignVehicleMutation,
     removeDriverMutation,
     addAssistantMutation,
     removeAssistantMutation,
+    addScheduledStopMutation,
+    removeScheduledStopMutation,
     removeRoutePointMutation,
     removeRoutePointItemMutation,
+    publishRouteMutation,
   };
 }

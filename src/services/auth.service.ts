@@ -26,8 +26,11 @@ export interface LoginResponse {
 }
 
 export interface RequestPasswordRecoveryRequest {
-	username?: string;
-	cellphone?: string;
+	cellphone: string;
+}
+
+export interface VerifyPasswordRecoveryRequest extends RequestPasswordRecoveryRequest {
+	otp: string;
 }
 
 export interface ResetPasswordRequest {
@@ -95,16 +98,34 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"solicitudes-sucursales": "traspasos",
 	"pedidos-sucursales": "traspasos",
 	"traspasos": "traspasos",
+	"traspasos-editar": "traspasos.editar",
+	"traspasos-incidencias": "traspasos.incidencias",
+	// Own module, never folded into "pedidos" by the derived "-nuevo" suffix:
+	// `pedidos-nuevo.view` opens the order form, not the order list.
+	"pedidos-nuevo": "pedidos.nuevo",
 	"clientes-morosidad": "clientes.morosidad",
+	"clientes-morosidad-listas": "clientes.morosidad-listas",
 	"clientes-cobranza": "clientes.cobranza",
 	"inventario-mercancia-danada": "inventario.mercancia_danada",
+	"inventario-devoluciones-proveedor": "inventario.mercancia_danada",
 	"inventario-hojas-recuperacion": "inventario.hojas_recuperacion",
+	"inventario-inventario-fisico": "inventario.inventario_fisico",
+	"inventario-inventario-fisico-nuevo": "inventario.inventario_fisico",
+	"inventario-inventario-fisico-confirmar": "inventario.inventario_fisico",
+	"inventario-inventario-fisico-detalle": "inventario.inventario_fisico",
 	"inventario-liquidaciones": "inventario.liquidaciones",
 	"recepcion-mercancias": "recepcion_mercancias",
 	"costeos": "costeos",
+	"entregas": "entregas",
+	"entregas-resguardos": "entregas.resguardos",
 	"facturas": "facturas",
 	"facturas-solicitudes": "facturas.solicitudes",
 	"facturas-gastos-generales": "facturas.gastos_generales",
+	"facturas-categorias-gastos": "facturas.categorias_gastos",
+	"facturas-deudores-diversos": "facturas.deudores_diversos",
+	"facturas-solicitudes-gastos": "facturas.solicitudes_gastos",
+	"facturas-cajas-chicas": "facturas.cajas_chicas",
+	"facturas-configuraciones-gastos": "facturas.configuraciones_gastos",
 	"facturas-proveedores": "facturas.proveedores",
 	"facturas-discrepancias": "facturas.discrepancias",
 	"atencion-cliente": "atencion_cliente",
@@ -116,6 +137,7 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"catalogos-productos": "catalogos.productos",
 	"catalogos-departamentos": "catalogos.departamentos",
 	"catalogos-promociones": "catalogos.promociones",
+	"catalogos-agrupamientos-sucursales": "catalogos.agrupamientos-sucursales",
 	"catalogos-zonas": "catalogos.zonas",
 	"catalogos-prorrateos": "catalogos.prorrateos",
 	"apportionments": "catalogos.prorrateos",
@@ -123,6 +145,7 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"catalogos-cajas": "catalogos.cajas",
 	"catalogos-proveedores": "catalogos.proveedores",
 	"catalogos-proveedores-reparaciones": "catalogos.proveedores_reparaciones",
+	"catalogos-vehiculos": "catalogos.vehiculos",
 	"catalogos-usuarios": "catalogos.usuarios",
 	"catalogos-vendedores": "catalogos.vendedores",
 	"catalogos-roles": "catalogos.roles",
@@ -134,6 +157,8 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"catalogos-tipos-transaccion": "catalogos.tipos-transaccion",
 	"catalogos-polizas-sistema": "catalogos.polizas-sistema",
 	"catalogos-polizas": "catalogos.polizas",
+	"reportes": "reportes",
+	"reportes-dashboard-ejecutivo": "reportes",
 };
 
 const DERIVED_SCREEN_SUFFIXES = ["-nuevo", "-detalle"] as const;
@@ -149,6 +174,7 @@ interface BackendUser {
 	roleId?: number;
 	roleName?: string;
 	principalBranchId?: number | null;
+	diverseDebtorId?: number | null;
 	permissions?: BackendPermission[];
 	avatar?: string;
 	temporaryPassword?: boolean;
@@ -245,6 +271,7 @@ function mapBackendUserToFrontend(u: BackendUser): User {
 		avatar: u.avatar,
 		...role,
 		principalBranchId: u.principalBranchId ?? null,
+		diverseDebtorId: u.diverseDebtorId ?? null,
 		permissions: normalizeBackendPermissions(u.permissions),
 		temporaryPassword: u.temporaryPassword ?? u.temporary_password ?? false,
 	};
@@ -386,6 +413,12 @@ export const authService = {
 		data: RequestPasswordRecoveryRequest
 	): Promise<ApiResult<ApiSuccessPayload>> {
 		return post<ApiSuccessPayload>("/auth/password/recovery", data);
+	},
+
+	async verifyPasswordRecovery(
+		data: VerifyPasswordRecoveryRequest
+	): Promise<ApiResult<ApiSuccessPayload>> {
+		return post<ApiSuccessPayload>("/auth/password/recovery/verify", data);
 	},
 
 	async replaceTemporaryPassword(

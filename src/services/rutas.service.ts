@@ -57,6 +57,11 @@ export async function fetchRouteDetail(routeId: number) {
   return get<RouteDetailApi>(`/routes/${routeId}`);
 }
 
+/** POST /routes/:id/publish — DRAFT → PENDING. The axios interceptor unwraps `{ success, data }`. */
+export async function publishRoute(routeId: number) {
+  return post<{ id: number; status: string }>(`/routes/${routeId}/publish`, {});
+}
+
 export async function fetchAvailableOrders(
   routeId: number,
   search?: string,
@@ -86,6 +91,16 @@ export async function addOrdersToRoute(
   points: AddRoutePointPayload[],
 ) {
   return post<RouteDetailApi>(`/routes/${routeId}/orders`, { points });
+}
+
+export async function addScheduledStop(routeId: number, branchId: number) {
+  return post<RouteDetailApi>(`/routes/${routeId}/scheduled-stops`, {
+    branch_id: branchId,
+  });
+}
+
+export async function removeScheduledStop(routeId: number, stopId: number) {
+  return del<RouteDetailApi>(`/routes/${routeId}/scheduled-stops/${stopId}`);
 }
 
 export async function removeRoutePoint(routeId: number, pointId: number) {
@@ -193,8 +208,11 @@ export function removeAssistantFromRoute(routeId: number, userId: number) {
   return del<RouteDetailApi>(`/routes/${routeId}/assistants/${userId}`);
 }
 
-export function updateRouteVehicleInfo(routeId: number, vehicleInfo: string) {
+export function assignVehicleToRoute(
+  routeId: number,
+  vehicleId: number | null,
+) {
   return patch<RouteDetailApi>(`/routes/${routeId}/vehicle`, {
-    vehicle_info: vehicleInfo,
+    vehicle_id: vehicleId,
   });
 }

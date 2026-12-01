@@ -10,7 +10,13 @@ export type ArticleStatus =
   | "esperando_recuperacion"
   | "recuperado";
 
-export type InvoicePaymentType = "credito" | "contado";
+export type InvoicePaymentType = "credito" | "contado" | "apartado";
+
+export function paymentTypeLabel(type: InvoicePaymentType): string {
+  if (type === "credito") return "Crédito";
+  if (type === "apartado") return "Apartado";
+  return "Contado";
+}
 
 export type ServiceOrderStatus =
   | "por_realizar"
@@ -29,6 +35,12 @@ export type ServiceOrderReplacementBy = "proveedor" | "foly";
 export type ServiceOrderCostAssignedTo = "proveedor" | "foly";
 
 export type ServiceOrderRepairPlace = "bodega" | "domicilio";
+
+export type ServiceOrderWarehouseIntake =
+  | "cliente_entrega"
+  | "logistica_foly"
+  | "logistica_proveedor"
+  | "";
 
 export type ServiceOrderRecoveryReceiver =
   | "chofer"
@@ -50,7 +62,9 @@ export interface InvoiceArticle {
   deliveryMethod?: string;
   serialNumber?: string;
   quantity?: number;
+  productId?: number;
   serviceOrderId?: string;
+  recoverySheetId?: string;
   hasRecoveryOrder?: boolean;
 }
 
@@ -58,7 +72,8 @@ export interface InvoiceActivity {
   id: string;
   date: string;
   type: "payment" | "adjustment" | "note" | "status_change";
-  description: string;
+  title: string;
+  description?: string;
   amount?: number;
 }
 
@@ -81,6 +96,8 @@ export interface InvoiceDetail {
   totalPaymentsCount: number;
   articles: InvoiceArticle[];
   activities: InvoiceActivity[];
+  canCancel?: boolean;
+  cancelBlockReason?: string | null;
   summary: {
     subtotalWithoutTax: number;
     tax: number;
@@ -126,9 +143,13 @@ export interface ServiceOrderIndicaciones {
   cost: number;
   costAssignedTo: ServiceOrderCostAssignedTo;
   repairPlace: ServiceOrderRepairPlace;
+  warehouseIntake: ServiceOrderWarehouseIntake;
   address: string;
   scheduledDate: string;
+  /** @deprecated Prefer `damageDescription` (texto libre). Se mantiene por compatibilidad de payload. */
   damageTypeId: string;
+  /** Captura libre del desperfecto (reemplaza el catálogo de tipo de daño en OS). */
+  damageDescription: string;
   authorizedById: string;
   observations: string;
   replacementBy: ServiceOrderReplacementBy;
@@ -136,17 +157,24 @@ export interface ServiceOrderIndicaciones {
   recoveryReceiver: ServiceOrderRecoveryReceiver;
   assignedDriverId: number | null;
   assignedEmployeeId: number | null;
+  repairTechnicianId: number | null;
+  /** Lectura: URL de la carta de autorización del proveedor. */
+  supplierAuthorizationUrl: string;
+  /** Escritura: archivo a subir como carta de autorización del proveedor. */
+  supplierAuthorizationFile?: File;
 }
 
 export interface ServiceOrderSolucion {
   isSolved: boolean;
   solvedDate: string;
   approvalMethod: ServiceOrderApprovalMethod;
+  /** Lectura: true cuando la orden ya tiene un folio de mercancía dañada. */
   registerAsDamagedGoods: boolean;
   damageTypeId: string;
   observations: string;
   deliveredSolutionId: string;
   acceptanceLetterUrl: string;
+  acceptanceLetterFile?: File;
   authorizedById: string;
 }
 
@@ -166,6 +194,11 @@ export interface ServiceOrder {
   queja: ServiceOrderQueja;
   indicaciones: ServiceOrderIndicaciones;
   solucion: ServiceOrderSolucion;
+  folio?: string;
+  recoverySheetId?: string | null;
+  cancellationRequestedAt?: string | null;
+  /** `null` when the request predates the 20% fee rule (settled as waived). */
+  cancellationPenaltyWaived?: boolean | null;
 }
 
 export interface UpdateServiceOrderPayload {
@@ -193,9 +226,11 @@ export function createDefaultIndicaciones(
     cost: 0,
     costAssignedTo: "proveedor",
     repairPlace: "bodega",
+    warehouseIntake: "",
     address,
     scheduledDate: "",
     damageTypeId: "",
+    damageDescription: "",
     authorizedById: "",
     observations: "",
     replacementBy: "proveedor",
@@ -203,6 +238,8 @@ export function createDefaultIndicaciones(
     recoveryReceiver: "chofer",
     assignedDriverId: null,
     assignedEmployeeId: null,
+    repairTechnicianId: null,
+    supplierAuthorizationUrl: "",
   };
 }
 
@@ -236,6 +273,7 @@ export function indicacionesPatchForAction(
     recoveryReceiver: "chofer",
     assignedDriverId: null,
     assignedEmployeeId: null,
+    repairTechnicianId: null,
     observations: "",
   };
 
@@ -244,7 +282,9 @@ export function indicacionesPatchForAction(
       ...base,
       repairBy: "interna",
       repairPlace: "bodega",
+      warehouseIntake: "",
       address: current.address,
+      damageDescription: current.damageDescription,
     };
   }
 
@@ -252,15 +292,20 @@ export function indicacionesPatchForAction(
     return {
       ...base,
       replacementBy: "proveedor",
+      warehouseIntake: "",
       address: current.address,
       scheduledDate: current.scheduledDate,
+      damageDescription: current.damageDescription,
+      supplierAuthorizationUrl: "",
+      supplierAuthorizationFile: undefined,
     };
   }
 
   return {
     ...base,
     recoveryReceiver: "chofer",
-    damageTypeId: current.damageTypeId,
+    damageDescription: current.damageDescription,
+    scheduledDate: "",
   };
 }
 

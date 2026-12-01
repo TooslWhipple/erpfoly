@@ -10,6 +10,7 @@ import { defineFormFields } from "@/forms";
 import { getApiErrorMessage } from "@/lib/axios";
 import { buildSelectedTermOptionLabels } from "@/lib/promotionTermOptionLabels";
 import { validatePromotionEndDate, validatePromotionAdvancePercentage, resolvePromotionAdvanceRate } from "@/lib/promotionFormValidation";
+import { promotionPercentageError, withSingleDownPayment } from "@/lib/promotionDownPayment";
 import {
   getPromotionFormConfiguration,
   normalizeSavePromotionPayload,
@@ -18,6 +19,7 @@ import {
 } from "@/services/promociones.service";
 import type { ProductPromotionDraft } from "@/types/productos.types";
 import type { FormErrors, PromotionFormState } from "@/types/promociones.types";
+import { EMPTY_PRODUCT_SELECTION, EMPTY_SUPPLIER_SELECTION } from "@/types/promociones.types";
 import { LiquidationNoticeLeft, LiquidationNoticeRoot } from "./ProductPromotionModal.styles";
 
 const productPromotionModalFields = defineFormFields<Record<string, never>>()([]);
@@ -37,8 +39,10 @@ function emptyFormBase(): PromotionFormState {
     selectedDepartmentIds: [],
     selectedLineIds: [],
     selectedProductIds: [],
+    productSelection: EMPTY_PRODUCT_SELECTION,
     selectedBranchIds: [],
     suppliers: [],
+    supplierSelection: EMPTY_SUPPLIER_SELECTION,
   };
 }
 
@@ -65,15 +69,11 @@ function mapPayloadToFormState(
       : [...(payload.productIds ?? [])];
 
   const normalized = normalizeSavePromotionPayload(payload);
-  const purchaseType = configuration.purchaseTypes.find(
-    (p) => p.id === (normalized.purchaseTypeId ?? null)
-  );
-  const isApartado = purchaseType?.code === "APARTADO";
 
   return {
     name: normalized.name,
     percentage: String(normalized.discountRate),
-    advancePercentage: isApartado ? String(normalized.advanceRate) : "",
+    advancePercentage: "",
     purchaseTypeId: normalized.purchaseTypeId ?? null,
     creditTermIds: [...(normalized.creditTermIds ?? [])],
     layawayTermIds: [...(normalized.layawayTermIds ?? [])],
@@ -87,7 +87,9 @@ function mapPayloadToFormState(
     selectedDepartmentIds: [],
     selectedLineIds: [],
     selectedProductIds: productIds,
+    productSelection: EMPTY_PRODUCT_SELECTION,
     selectedBranchIds: [...(normalized.branchIds ?? [])],
+    supplierSelection: EMPTY_SUPPLIER_SELECTION,
     suppliers: (normalized.supplierIds ?? []).map((sid, i) => ({
       id: i + 1,
       supplierId: sid,
@@ -215,8 +217,9 @@ export function ProductPromotionModal({
       newErrors.name = "El nombre es requerido";
     }
 
-    if (!formState.percentage || Number(formState.percentage) <= 0) {
-      newErrors.percentage = "El porcentaje debe ser mayor a 0";
+    const percentageError = promotionPercentageError(formState.percentage);
+    if (percentageError) {
+      newErrors.percentage = percentageError;
     }
 
     const advancePercentageError = validatePromotionAdvancePercentage(
@@ -294,10 +297,12 @@ export function ProductPromotionModal({
       ...termLabels,
       customerLevelDownPayments:
         code === "CREDITO" || code === "APARTADO"
-          ? formState.customerLevelDownPayments.map((r) => ({
-              customerLevelId: r.customer_level_id,
-              percentage: r.percentage,
-            }))
+          ? withSingleDownPayment(formState.customerLevelDownPayments).map(
+              (r) => ({
+                customerLevelId: r.customer_level_id,
+                percentage: r.percentage,
+              }),
+            )
           : [],
       productIds,
       branchIds: formState.selectedBranchIds,

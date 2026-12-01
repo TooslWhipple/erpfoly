@@ -67,6 +67,10 @@ export interface ClientPaymentResult {
   totalInstallments: number;
   creditsAffectedCount: number;
   receiptUrl: string;
+  paymentIds: number[];
+  folio?: string;
+  clientName?: string;
+  receiptId?: number;
 }
 
 export interface BackendSaleCreditInstallment {

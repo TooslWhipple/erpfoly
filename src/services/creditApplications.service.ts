@@ -6,12 +6,20 @@ import type { CreditApplicationBiometricsData } from "@/types/credit-application
 import { dataUrlToFile } from "@/utils/creditApplicationIntake";
 import { sanitizeFormValues } from "@/utils/sanitizeInput";
 import type {
+  CreditApplicationDocumentFile,
   CreditApplicationFormPayload,
   FamilyReference,
 } from "@/types/credit-application-form.types";
+import type { DocumentFileReference } from "@/types/document-file.types";
 import type {
   RejectCreditApplicationResponse,
 } from "@/types/solicitud-credito-detail.types";
+import { toRemoteDocumentFile } from "@/services/files.service";
+import {
+  collectOwnFileIds,
+  collectRemovedFileIds,
+  toDocumentFileReferencePayload,
+} from "@/utils/credit-application-documents";
 
 interface CreditApplicationCatalogItem {
   id: number | null;
@@ -107,23 +115,15 @@ interface CreditApplicationReferencesResponse {
   }>;
 }
 
-interface CreditApplicationDocumentItemResponse {
-  id: number;
-  typeCode: string;
-  typeName: string;
-  filePath: string;
-  fileUrl: string;
-}
-
 interface CreditApplicationDocumentationResponse {
-  incomeProofFiles: CreditApplicationDocumentItemResponse[];
-  employmentProofLetterFiles: CreditApplicationDocumentItemResponse[];
-  ineFrontFiles: CreditApplicationDocumentItemResponse[];
-  ineBackFiles: CreditApplicationDocumentItemResponse[];
-  guarantorIneFrontFiles: CreditApplicationDocumentItemResponse[];
-  guarantorIneBackFiles: CreditApplicationDocumentItemResponse[];
-  bureauAuthorizationSignatureFiles?: CreditApplicationDocumentItemResponse[];
-  faceCaptureFiles?: CreditApplicationDocumentItemResponse[];
+  incomeProofFiles: DocumentFileReference[];
+  employmentProofLetterFiles: DocumentFileReference[];
+  ineFrontFiles: DocumentFileReference[];
+  ineBackFiles: DocumentFileReference[];
+  guarantorIneFrontFiles: DocumentFileReference[];
+  guarantorIneBackFiles: DocumentFileReference[];
+  bureauAuthorizationSignatureFiles?: DocumentFileReference[];
+  faceCaptureFiles?: DocumentFileReference[];
 }
 
 interface CreditApplicationGuarantorResponse {
@@ -177,6 +177,7 @@ interface AdditionalInformationCatalogApiItem {
 export interface CreditApplicationDetailResponse {
   id: number;
   status: string;
+  rejectionReason?: string | null;
   approvalSummary?: {
     clientId: number | null;
     baseCreditLineAmount: number | null;
@@ -189,6 +190,21 @@ export interface CreditApplicationDetailResponse {
   documentation?: CreditApplicationDocumentationResponse;
   guarantor?: CreditApplicationGuarantorResponse;
   additionalInformationRequested?: AdditionalInformationRequestedItem[];
+  creditBureau?: {
+    clientAuthorized: boolean;
+    queryStatus: "NOT_QUERIED" | "SUCCESS" | "FAILED";
+    score: number | null;
+    scoreLabel: string;
+    scoreLevel: "excellent" | "good" | "fair" | "poor";
+    queriedAt: string | null;
+    signatureFile?: DocumentFileReference;
+    canQueryNow?: boolean;
+    missingFields?: string[];
+  };
+  faceMatch?: {
+    status: "SUCCESS" | "FAILED" | "NOT_VERIFIED";
+    score: number | null;
+  };
 }
 
 export interface IdentityConflictsResult {
@@ -263,8 +279,7 @@ type UploadDocumentResponse = {
   success: boolean;
   message: string;
   documentId: number;
-  filePath: string;
-  fileUrl: string;
+  file: DocumentFileReference;
   documentTypeCode: string;
 };
 
@@ -437,15 +452,22 @@ function buildSectionPayload(
           familyReferences: mapFamilyReferences(payload.references.familyReferences),
         },
       };
-    case "documentation":
+    case "documentation": {
+      const supportingLists = getDocumentationSupportingLists(payload);
       return {
         documentation: {
-          incomeProofFiles: payload.documentation.incomeProofFiles,
-          employmentProofLetterFiles: payload.documentation.employmentProofLetterFiles,
-          ineFrontFiles: payload.documentation.ineFrontFiles,
-          ineBackFiles: payload.documentation.ineBackFiles,
+          incomeProofFiles: toDocumentFileReferencePayload(payload.documentation.incomeProofFiles),
+          employmentProofLetterFiles: toDocumentFileReferencePayload(
+            payload.documentation.employmentProofLetterFiles
+          ),
+          removeFileIds: collectRemovedFileIds(
+            payload.documentation.persistedFileIds,
+            supportingLists,
+            CREDIT_APPLICATION_SECTION_FILE_SOURCE
+          ),
         },
       };
+    }
     case "guarantor": {
       const maritalStatusId = Number.parseInt(payload.guarantor.maritalStatus, 10);
       return {
@@ -465,12 +487,42 @@ function buildSectionPayload(
           rfc: payload.guarantor.rfc.trim(),
           phone: payload.guarantor.phone.trim(),
           hasSpouse: payload.guarantor.hasSpouse,
-          identificationFrontFiles: payload.guarantor.identificationFrontFiles,
-          identificationBackFiles: payload.guarantor.identificationBackFiles,
+          identificationFrontFiles: toDocumentFileReferencePayload(
+            payload.guarantor.identificationFrontFiles
+          ),
+          identificationBackFiles: toDocumentFileReferencePayload(
+            payload.guarantor.identificationBackFiles
+          ),
+          removeFileIds: collectRemovedFileIds(
+            payload.guarantor.persistedFileIds,
+            getGuarantorLists(payload),
+            CREDIT_APPLICATION_SECTION_FILE_SOURCE
+          ),
         },
       };
     }
   }
+}
+
+/**
+ * Tabla propia de las secciones de documentación y aval de la solicitud: solo
+ * reconcilian archivos de apoyo. INE, selfie y firma se actualizan por su
+ * propio endpoint (biometría), nunca desde el guardado de la sección.
+ */
+const CREDIT_APPLICATION_SECTION_FILE_SOURCE = "supporting" as const;
+
+function getDocumentationSupportingLists(payload: CreditApplicationFormPayload) {
+  return [
+    payload.documentation.incomeProofFiles,
+    payload.documentation.employmentProofLetterFiles,
+  ];
+}
+
+function getGuarantorLists(payload: CreditApplicationFormPayload) {
+  return [
+    payload.guarantor.identificationFrontFiles,
+    payload.guarantor.identificationBackFiles,
+  ];
 }
 
 async function uploadCreditApplicationFile(
@@ -492,34 +544,32 @@ async function uploadCreditApplicationFile(
   return result.data;
 }
 
+/**
+ * Sube los archivos locales de una lista y los sustituye por su referencia
+ * (`documentId` + `file` de la respuesta). Los ya almacenados se conservan tal
+ * cual: su referencia es lo que mantiene vivo el archivo al guardar.
+ */
 async function ensureDocumentFilesUploaded(
   applicationId: string,
-  files: Array<{ id: string; name: string; file?: File; filePath?: string; url?: string; uploadedAt?: string }>,
+  files: CreditApplicationDocumentFile[],
   type: CreditApplicationDocumentTypeCode
-) {
-  const resolved = [];
+): Promise<CreditApplicationDocumentFile[]> {
+  const owner = { applicationId: Number(applicationId) };
+  const resolved: CreditApplicationDocumentFile[] = [];
   for (const item of files) {
     if (item.file) {
       const uploaded = await uploadCreditApplicationFile(applicationId, type, item.file);
       if (!uploaded) continue;
       resolved.push({
-        id: String(uploaded.documentId ?? item.id),
+        id: String(uploaded.documentId),
         name: item.name,
-        filePath: uploaded.filePath,
-        url: uploaded.fileUrl,
+        remote: toRemoteDocumentFile(uploaded.file, owner),
         uploadedAt: item.uploadedAt ?? "Cargado",
       });
       continue;
     }
-    const existingPath = item.filePath?.trim();
-    if (existingPath) {
-      resolved.push({
-        id: item.id,
-        name: item.name,
-        filePath: existingPath,
-        url: item.url,
-        uploadedAt: item.uploadedAt,
-      });
+    if (item.remote) {
+      resolved.push(item);
     }
   }
   return resolved;
@@ -528,7 +578,7 @@ async function ensureDocumentFilesUploaded(
 export async function createCreditApplicationFromIntake(
   payload: CreditApplicationBiometricsData,
   clientId?: number
-): Promise<CreateCreditApplicationFromIntakeResult | null> {
+): Promise<CreateCreditApplicationFromIntakeResult> {
   const ineFront = payload.ineFrontImage?.trim();
   const ineBack = payload.ineBackImage?.trim();
   const faceCapture = payload.selfieImage?.trim();
@@ -542,6 +592,10 @@ export async function createCreditApplicationFromIntake(
   const ineExecutionId = payload.ineExecutionId?.trim();
   if (ineExecutionId) {
     formData.append("ineExecutionId", ineExecutionId);
+  }
+  const livenessExecutionId = payload.livenessExecutionId?.trim();
+  if (livenessExecutionId) {
+    formData.append("livenessExecutionId", livenessExecutionId);
   }
   if (clientId) {
     formData.append("clientId", String(clientId));
@@ -563,7 +617,105 @@ export async function createCreditApplicationFromIntake(
       skipGlobalErrorToast: true,
     },
   );
-  if (result.error) return null;
+  if (result.error || !result.data) {
+    throw new Error(
+      result.error?.message
+        ?? "No se pudo crear la solicitud, intenta nuevamente.",
+    );
+  }
+  return result.data;
+}
+
+interface StoredBiometricDocument {
+  documentId: number;
+  file: DocumentFileReference;
+}
+
+export interface UpdateIneBiometricsResponse {
+  success: true;
+  message: string;
+  ineFront: StoredBiometricDocument;
+  ineBack: StoredBiometricDocument;
+  ocrStatus: "SUCCESS" | "FAILED";
+  faceMatchInvalidated: true;
+}
+
+export interface UpdateFaceBiometricsResponse {
+  success: true;
+  message: string;
+  faceCapture: StoredBiometricDocument;
+  faceMatch: {
+    status: "SUCCESS";
+    score: number;
+  };
+}
+
+export async function updateCreditApplicationIneBiometrics(
+  applicationId: string,
+  payload: {
+    ineExecutionId?: string | null;
+    ineFrontImage: string;
+    ineBackImage: string;
+  },
+): Promise<UpdateIneBiometricsResponse> {
+  const formData = new FormData();
+  const ineExecutionId = payload.ineExecutionId?.trim();
+  if (ineExecutionId) {
+    formData.append("ineExecutionId", ineExecutionId);
+  }
+  formData.append("ineFront", dataUrlToFile(payload.ineFrontImage, "ine-front"));
+  formData.append("ineBack", dataUrlToFile(payload.ineBackImage, "ine-back"));
+
+  const result = await post<UpdateIneBiometricsResponse>(
+    `${BASE}/${applicationId}/biometrics/ine`,
+    formData,
+    {
+      timeout: INTAKE_CREATE_TIMEOUT_MS,
+      headers: { "Content-Type": "multipart/form-data" },
+      skipGlobalErrorToast: true,
+    },
+  );
+  if (result.error || !result.data) {
+    throw new Error(
+      result.error?.message
+        ?? "No se pudo actualizar el INE. Intenta nuevamente.",
+    );
+  }
+  return result.data;
+}
+
+export async function updateCreditApplicationFaceBiometrics(
+  applicationId: string,
+  payload: {
+    livenessExecutionId?: string | null;
+    faceCaptureImage: string;
+  },
+): Promise<UpdateFaceBiometricsResponse> {
+  const formData = new FormData();
+  const livenessExecutionId = payload.livenessExecutionId?.trim();
+  if (livenessExecutionId) {
+    formData.append("livenessExecutionId", livenessExecutionId);
+  }
+  formData.append(
+    "faceCapture",
+    dataUrlToFile(payload.faceCaptureImage, "face-capture"),
+  );
+
+  const result = await post<UpdateFaceBiometricsResponse>(
+    `${BASE}/${applicationId}/biometrics/face`,
+    formData,
+    {
+      timeout: INTAKE_CREATE_TIMEOUT_MS,
+      headers: { "Content-Type": "multipart/form-data" },
+      skipGlobalErrorToast: true,
+    },
+  );
+  if (result.error || !result.data) {
+    throw new Error(
+      result.error?.message
+        ?? "No se pudo actualizar la captura facial. Intenta nuevamente.",
+    );
+  }
   return result.data;
 }
 
@@ -573,6 +725,25 @@ export async function getCreditApplicationById(
   const result = await get<CreditApplicationDetailResponse>(`${BASE}/${applicationId}`, {
     skipGlobalErrorToast: true,
   });
+  if (result.error) return null;
+  return result.data;
+}
+
+export interface ConsultCreditBureauResponse {
+  success: boolean;
+  message: string;
+  consultStatus: string;
+  reason?: string;
+  creditBureau: NonNullable<CreditApplicationDetailResponse["creditBureau"]>;
+}
+
+export async function consultCreditBureau(
+  applicationId: string | number,
+): Promise<ConsultCreditBureauResponse | null> {
+  const result = await post<ConsultCreditBureauResponse>(
+    `${BASE}/${applicationId}/consult-buro`,
+    {},
+  );
   if (result.error) return null;
   return result.data;
 }
@@ -754,16 +925,6 @@ export async function saveCreditApplicationSection(
         payload.documentation.employmentProofLetterFiles,
         "EMPLOYMENT_PROOF_LETTER"
       ),
-      ineFrontFiles: await ensureDocumentFilesUploaded(
-        applicationId,
-        payload.documentation.ineFrontFiles,
-        "INE_FRONT"
-      ),
-      ineBackFiles: await ensureDocumentFilesUploaded(
-        applicationId,
-        payload.documentation.ineBackFiles,
-        "INE_BACK"
-      ),
     };
   }
 
@@ -788,6 +949,19 @@ export async function saveCreditApplicationSection(
     skipGlobalErrorToast: true,
   });
   if (result.error) return null;
+
+  if (section === "documentation") {
+    payload.documentation.persistedFileIds = collectOwnFileIds(
+      getDocumentationSupportingLists(payload),
+      CREDIT_APPLICATION_SECTION_FILE_SOURCE
+    );
+  }
+  if (section === "guarantor") {
+    payload.guarantor.persistedFileIds = collectOwnFileIds(
+      getGuarantorLists(payload),
+      CREDIT_APPLICATION_SECTION_FILE_SOURCE
+    );
+  }
   return result.data;
 }
 
@@ -805,10 +979,15 @@ export async function submitCreditApplicationForReview(
 
 export async function rejectCreditApplication(
   applicationId: string,
+  payload: { comments: string },
 ): Promise<RejectCreditApplicationResponse | null> {
-  const result = await patch<RejectCreditApplicationResponse>(`${BASE}/${applicationId}/reject`, undefined, {
-    skipGlobalErrorToast: true,
-  });
+  const result = await patch<RejectCreditApplicationResponse>(
+    `${BASE}/${applicationId}/reject`,
+    payload,
+    {
+      skipGlobalErrorToast: true,
+    },
+  );
   if (result.error) return null;
   return result.data;
 }

@@ -5,6 +5,7 @@ import { Alert, Box, CircularProgress, Stack } from "@mui/material";
 import { Breadcrumbs, Title, TabFilters } from "@/components";
 import type { BreadcrumbItem } from "@/components/Breadcrumbs";
 import type { PromotionFormState, FormErrors } from "@/types/promociones.types";
+import { EMPTY_PRODUCT_SELECTION, EMPTY_SUPPLIER_SELECTION } from "@/types/promociones.types";
 import {
   getPromotionFormConfiguration,
   getPromotionById,
@@ -27,6 +28,10 @@ import {
   resolvePromotionAdvanceRate,
 } from "@/lib/promotionFormValidation";
 import {
+  promotionPercentageError,
+  withSingleDownPayment,
+} from "@/lib/promotionDownPayment";
+import {
   CATALOG_PROMOTIONS_CREATE,
   CATALOG_PROMOTIONS_UPDATE,
 } from "@/lib/permissions";
@@ -47,8 +52,10 @@ function emptyForm(): PromotionFormState {
     selectedDepartmentIds: [],
     selectedLineIds: [],
     selectedProductIds: [],
+    productSelection: EMPTY_PRODUCT_SELECTION,
     selectedBranchIds: [],
     suppliers: [],
+    supplierSelection: EMPTY_SUPPLIER_SELECTION,
   };
 }
 function mergeCustomerLevels(
@@ -65,16 +72,18 @@ function mapDetailToForm(
   detail: PromotionDetail,
   configuration: PromotionFormConfiguration,
 ): PromotionFormState {
-  const deptIds = [...new Set(detail.products.map((p) => p.department_id))];
-  const lineIds = [...new Set(detail.products.map((p) => p.line_id))];
-  const purchaseType = configuration.purchaseTypes.find(
-    (p) => p.id === detail.purchase_type_id,
-  );
-  const isApartado = purchaseType?.code === "APARTADO";
+  const snapshots = detail.products ?? [];
+  const deptIds = detail.department_ids?.length
+    ? [...detail.department_ids]
+    : [...new Set(snapshots.map((p) => p.department_id))];
+  const lineIds = detail.line_ids?.length
+    ? [...detail.line_ids]
+    : [...new Set(snapshots.map((p) => p.line_id))];
+  const selection = detail.product_selection;
   return {
     name: detail.name,
     percentage: String(detail.discount_rate),
-    advancePercentage: isApartado ? String(detail.advance_rate) : "",
+    advancePercentage: "",
     purchaseTypeId: detail.purchase_type_id,
     creditTermIds: [...detail.credit_term_ids],
     layawayTermIds: [...detail.layaway_term_ids],
@@ -87,13 +96,28 @@ function mapDetailToForm(
     hasEndDate: Boolean(detail.end_date),
     selectedDepartmentIds: deptIds,
     selectedLineIds: lineIds,
-    selectedProductIds: [...detail.product_ids],
+    selectedProductIds: selection?.select_all
+      ? []
+      : [...(selection?.included_product_ids ?? detail.product_ids)],
+    productSelection: {
+      selectAll: Boolean(selection?.select_all),
+      excludedIds: [...(selection?.excluded_product_ids ?? [])],
+      includedIds: selection?.select_all
+        ? []
+        : [...(selection?.included_product_ids ?? detail.product_ids)],
+    },
     selectedBranchIds: [...detail.branch_ids],
-    suppliers: detail.supplier_ids.map((sid, i) => ({
-      id: i + 1,
-      supplierId: sid,
-      supplierName: `Proveedor ${sid}`,
-    })),
+    supplierSelection: {
+      selectAll: Boolean(detail.supplier_selection?.select_all),
+      excludedIds: [...(detail.supplier_selection?.excluded_supplier_ids ?? [])],
+    },
+    suppliers: detail.supplier_selection?.select_all
+      ? []
+      : detail.supplier_ids.map((sid, i) => ({
+          id: i + 1,
+          supplierId: sid,
+          supplierName: `Proveedor ${sid}`,
+        })),
   };
 }
 export default function PromotionFormPage() {
@@ -110,7 +134,6 @@ export default function PromotionFormPage() {
   const [formState, setFormState] = useState<PromotionFormState>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const lastHydratedDetailAtRef = useRef<number | null>(null);
-  const lastFetchedProductIdsRef = useRef<number[]>([]);
   const prefillAppliedRef = useRef(false);
   const configurationQuery = useQuery({
     queryKey: ["promotion-form-configuration"],
@@ -131,7 +154,6 @@ export default function PromotionFormPage() {
   const branchesCatalogQuery = usePromotionBranchesCatalog(router.isReady);
   useEffect(() => {
     lastHydratedDetailAtRef.current = null;
-    lastFetchedProductIdsRef.current = [];
   }, [promotionId]);
   useEffect(() => {
     if (!configurationQuery.data || !isNew) return;
@@ -175,7 +197,6 @@ export default function PromotionFormPage() {
       return;
     }
     lastHydratedDetailAtRef.current = promotionQuery.dataUpdatedAt;
-    lastFetchedProductIdsRef.current = [];
     setFormState(mapDetailToForm(promotionQuery.data, configurationQuery.data));
   }, [
     isNew,
@@ -189,36 +210,6 @@ export default function PromotionFormPage() {
   const purchaseTypeMeta = configuration?.purchaseTypes.find(
     (p) => p.id === formState.purchaseTypeId,
   );
-  useEffect(() => {
-    if (formState.selectedLineIds.length === 0) {
-      lastFetchedProductIdsRef.current = [];
-    }
-  }, [formState.selectedLineIds.length]);
-  const handleProductsFetched = useCallback((productIds: number[]) => {
-    setFormState((prev) => {
-      const fetchedSet = new Set(productIds);
-      const previousFetchSet = new Set(lastFetchedProductIdsRef.current);
-      lastFetchedProductIdsRef.current = productIds;
-      const kept = prev.selectedProductIds.filter((id) => fetchedSet.has(id));
-      const toAdd =
-        previousFetchSet.size === 0
-          ? prev.selectedProductIds.length > 0
-            ? []
-            : productIds
-          : productIds.filter((id) => !previousFetchSet.has(id));
-      const next = [...new Set([...kept, ...toAdd])];
-      const same =
-        next.length === prev.selectedProductIds.length &&
-        next.every((id) => prev.selectedProductIds.includes(id));
-      if (same) return prev;
-      return {
-        ...prev,
-        selectedProductIds: next,
-      };
-    });
-  }, []);
-
-  // No bloquear toda la página por la configuración: el tab de configuración muestra carga local.
   const loading =
     !router.isReady ||
     (!isNew &&
@@ -233,8 +224,9 @@ export default function PromotionFormPage() {
     if (!formState.name.trim()) {
       newErrors.name = "El nombre es requerido";
     }
-    if (!formState.percentage || Number(formState.percentage) <= 0) {
-      newErrors.percentage = "El porcentaje debe ser mayor a 0";
+    const percentageError = promotionPercentageError(formState.percentage);
+    if (percentageError) {
+      newErrors.percentage = percentageError;
     }
     const advancePercentageError = validatePromotionAdvancePercentage(
       purchaseTypeMeta?.code,
@@ -277,9 +269,13 @@ export default function PromotionFormPage() {
           "Los porcentajes por nivel deben estar entre 0 y 100";
       }
     }
-    const hasProducts = formState.selectedProductIds.length > 0;
+    const hasProducts =
+      formState.productSelection.selectAll ||
+      formState.productSelection.includedIds.length > 0;
     const hasBranches = formState.selectedBranchIds.length > 0;
-    const hasSuppliers = (formState.suppliers?.length ?? 0) > 0;
+    const hasSuppliers =
+      formState.supplierSelection.selectAll ||
+      (formState.suppliers?.length ?? 0) > 0;
     if (!hasProducts && !hasBranches && !hasSuppliers) {
       newErrors.scopeSelection =
         "Debes elegir al menos una opción: productos (tab Departamentos), sucursales o proveedores.";
@@ -310,14 +306,37 @@ export default function PromotionFormPage() {
       layawayTermIds: code === "APARTADO" ? formState.layawayTermIds : [],
       customerLevelDownPayments:
         code === "CREDITO" || code === "APARTADO"
-          ? formState.customerLevelDownPayments.map((r) => ({
-              customerLevelId: r.customer_level_id,
-              percentage: r.percentage,
-            }))
+          ? withSingleDownPayment(formState.customerLevelDownPayments).map(
+              (r) => ({
+                customerLevelId: r.customer_level_id,
+                percentage: r.percentage,
+              }),
+            )
           : [],
-      productIds: formState.selectedProductIds,
+      productSelection:
+        formState.selectedLineIds.length > 0 &&
+        (formState.productSelection.selectAll ||
+          formState.productSelection.includedIds.length > 0)
+          ? {
+              selectAll: formState.productSelection.selectAll,
+              lineIds: formState.selectedLineIds,
+              excludedProductIds: formState.productSelection.excludedIds,
+              includedProductIds: formState.productSelection.includedIds,
+            }
+          : undefined,
+      productIds: formState.productSelection.selectAll
+        ? []
+        : formState.productSelection.includedIds,
       branchIds: formState.selectedBranchIds,
-      supplierIds: formState.suppliers.map((s) => s.supplierId),
+      supplierIds: formState.supplierSelection.selectAll
+        ? []
+        : formState.suppliers.map((s) => s.supplierId),
+      supplierSelection: formState.supplierSelection.selectAll
+        ? {
+            selectAll: true,
+            excludedSupplierIds: formState.supplierSelection.excludedIds,
+          }
+        : undefined,
     };
   };
   const handleSave = async () => {
@@ -378,9 +397,10 @@ export default function PromotionFormPage() {
         [field]: value,
       }));
       if (
-        field === "selectedProductIds" ||
+        field === "productSelection" ||
         field === "selectedBranchIds" ||
-        field === "suppliers"
+        field === "suppliers" ||
+        field === "supplierSelection"
       ) {
         setErrors((prev) => {
           if (!prev.scopeSelection) return prev;
@@ -504,7 +524,6 @@ export default function PromotionFormPage() {
           <DepartmentsTab
             formState={formState}
             onFieldChange={handleFieldChange}
-            onProductsFetched={handleProductsFetched}
             departmentCatalog={departmentsCatalogQuery.data ?? []}
             departmentsCatalogLoading={departmentsCatalogQuery.isPending}
             departmentsCatalogError={

@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/router";
-import { Typography, Skeleton, Stack, Divider } from "@mui/material";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Typography, Skeleton, Stack, Divider, Button } from "@mui/material";
 import {
   FilterList as FilterListIcon,
   InfoOutlined as InfoIcon,
@@ -10,74 +11,106 @@ import { Title, DepartmentCard, PriceSuggestionsSidebar, ConfirmPriceChangeModal
 import type { StatsCardData } from "@/components/StatsCard";
 import type { PriceSuggestionItem } from "@/types/liquidaciones.types";
 import {
-  getLowRotationStrategy,
   applyPriceSuggestion,
-} from "@/data/liquidaciones.mockData";
+  getLowRotationStrategy,
+  getPriceSuggestions,
+} from "@/services/liquidaciones.service";
 import { SidebarPanel } from "@/styles/inventario/liquidaciones.styles";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 
 type PageState = "loading" | "success" | "empty" | "error";
+
+const SUGGESTION_PAGE_SIZE = 10;
 
 export default function LiquidacionesPage() {
   const router = useRouter();
   const showSuccess = useSnackbarStore((s) => s.showSuccess);
   const showError = useSnackbarStore((s) => s.showError);
 
-  const [state, setState] = useState<PageState>("loading");
-  const [summary, setSummary] = useState<{
-    slowMovement: number;
-    inLiquidation: number;
-    totalInventory: number;
-  } | null>(null);
-  const [departments, setDepartments] = useState<
-    Awaited<ReturnType<typeof getLowRotationStrategy>>["departments"]
-  >([]);
-  const [suggestions, setSuggestions] = useState<PriceSuggestionItem[]>([]);
+  const [suggestionPage, setSuggestionPage] = useState(0);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [confirmModalItem, setConfirmModalItem] = useState<PriceSuggestionItem | null>(null);
+  const [confirmPrice, setConfirmPrice] = useState<number | null>(null);
   const [applyLoading, setApplyLoading] = useState(false);
 
-  const fetchData = useCallback(async () => {
-    setState("loading");
-    try {
-      const response = await getLowRotationStrategy();
-      setSummary(response.summary);
-      setDepartments(response.departments);
-      setSuggestions(response.priceSuggestions);
-      setState(
-        response.departments.length === 0 && response.priceSuggestions.length === 0
-          ? "empty"
-          : "success"
-      );
-    } catch {
-      setState("error");
-    }
-  }, []);
+  const strategyQuery = useQuery({
+    queryKey: ["liquidation-strategy"],
+    queryFn: getLowRotationStrategy,
+  });
+  const summary = strategyQuery.data?.summary ?? null;
+  const departments = strategyQuery.data?.departments ?? [];
+  const state: PageState = strategyQuery.isPending
+    ? "loading"
+    : strategyQuery.isError
+      ? "error"
+      : departments.length === 0
+        ? "empty"
+        : "success";
+
+  const searchRef = useRef(search);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    const timer = setTimeout(() => {
+      const next = searchInput.trim();
+      if (searchRef.current === next) return;
+      searchRef.current = next;
+      setSearch(next);
+      setSuggestionPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
-  const handleApplyClick = useCallback((item: PriceSuggestionItem, _price: number) => {
+  const suggestionsQuery = useQuery({
+    queryKey: ["liquidation-suggestions", suggestionPage, search],
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      getPriceSuggestions({
+        page: suggestionPage + 1,
+        limit: SUGGESTION_PAGE_SIZE,
+        search: search || undefined,
+      }),
+  });
+  const suggestionRows = suggestionsQuery.data?.data ?? [];
+  const refetchSuggestions = suggestionsQuery.refetch;
+  const refetchStrategy = strategyQuery.refetch;
+  const suggestionPagerPage = suggestionsQuery.isPlaceholderData
+    ? Math.max(0, (suggestionsQuery.data?.page ?? 1) - 1)
+    : suggestionPage;
+  if (
+    suggestionsQuery.isSuccess &&
+    !suggestionsQuery.isFetching &&
+    suggestionRows.length === 0 &&
+    suggestionPage > 0
+  ) {
+    setSuggestionPage(suggestionPage - 1);
+  }
+
+  const handleApplyClick = useCallback((item: PriceSuggestionItem, price: number) => {
     setConfirmModalItem(item);
+    setConfirmPrice(price);
     setConfirmModalOpen(true);
   }, []);
 
   const handleConfirmPriceChange = useCallback(async () => {
     if (!confirmModalItem) return;
+    const price = confirmPrice ?? confirmModalItem.suggestedPrice;
     setApplyLoading(true);
     try {
-      await applyPriceSuggestion(confirmModalItem.id, confirmModalItem.suggestedPrice);
+      await applyPriceSuggestion(confirmModalItem.id, price);
       showSuccess("Precio aplicado correctamente");
       setConfirmModalOpen(false);
       setConfirmModalItem(null);
-      fetchData();
+      setConfirmPrice(null);
+      void refetchStrategy();
+      void refetchSuggestions();
     } catch {
       showError("No se pudo aplicar el precio");
     } finally {
       setApplyLoading(false);
     }
-  }, [confirmModalItem, showSuccess, showError, fetchData]);
+  }, [confirmModalItem, confirmPrice, showSuccess, showError, refetchStrategy, refetchSuggestions]);
 
   const handleDepartmentClick = useCallback(
     (department: { id: string }) => {
@@ -117,14 +150,25 @@ export default function LiquidacionesPage() {
 
   return (
     <>
-      <Stack direction={{ xs: "column", md: "row" }} spacing={3} divider={<Divider orientation="vertical" flexItem />}>
-        <Stack direction="column" spacing={3} flex="1 1 768px">
+      <Stack
+        direction={{ xs: "column", md: "row" }}
+        spacing={3}
+        sx={{ minWidth: 0, width: "100%" }}
+        divider={
+          <Divider
+            orientation="vertical"
+            flexItem
+            sx={{ display: { xs: "none", md: "block" } }}
+          />
+        }
+      >
+        <Stack direction="column" spacing={3} flex="1 1 768px" sx={{ minWidth: 0 }}>
           <Title title="Estrategia de baja rotación" />
           <StatsCardGroup cards={statsCards} loading={state === "loading"} columns={3} />
-          <Stack spacing={1}>
+          <Stack spacing={1} sx={{ minWidth: 0 }}>
             <Typography variant="body1" color="text.secondary" fontWeight={700}>Departamentos</Typography>
             {
-              (state === "loading") ?
+              state === "loading" ? (
                 [1, 2, 3, 4].map((i) => (
                   <Skeleton
                     key={i}
@@ -134,7 +178,20 @@ export default function LiquidacionesPage() {
                     style={{ borderRadius: "16px" }}
                   />
                 ))
-                :
+              ) : state === "error" ? (
+                <Stack spacing={1.5} alignItems="flex-start">
+                  <Typography variant="body2" color="text.secondary">
+                    No se pudo cargar la estrategia.
+                  </Typography>
+                  <Button variant="outlined" onClick={() => void refetchStrategy()}>
+                    Reintentar
+                  </Button>
+                </Stack>
+              ) : departments.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  No hay departamentos para mostrar.
+                </Typography>
+              ) : (
                 departments.map((item) => (
                   <DepartmentCard
                     key={item.id}
@@ -142,13 +199,22 @@ export default function LiquidacionesPage() {
                     onClick={handleDepartmentClick}
                   />
                 ))
+              )
             }
           </Stack>
         </Stack>
         <SidebarPanel>
           <PriceSuggestionsSidebar
-            suggestions={suggestions}
-            loading={state === "loading"}
+            suggestions={suggestionRows}
+            total={suggestionsQuery.data?.total ?? 0}
+            page={suggestionPagerPage}
+            rowsPerPage={SUGGESTION_PAGE_SIZE}
+            loading={suggestionsQuery.isFetching}
+            error={suggestionsQuery.isError}
+            search={searchInput}
+            onSearchChange={setSearchInput}
+            onPageChange={setSuggestionPage}
+            onRetry={() => void refetchSuggestions()}
             onApply={handleApplyClick}
           />
         </SidebarPanel>
@@ -160,13 +226,14 @@ export default function LiquidacionesPage() {
           if (!applyLoading) {
             setConfirmModalOpen(false);
             setConfirmModalItem(null);
+            setConfirmPrice(null);
           }
         }}
         productName={confirmModalItem?.productName ?? ""}
         sku={confirmModalItem?.sku ?? ""}
         imageUrl={confirmModalItem?.imageUrl}
         previousPrice={previousPriceFromItem}
-        newPrice={confirmModalItem?.suggestedPrice ?? 0}
+        newPrice={confirmPrice ?? confirmModalItem?.suggestedPrice ?? 0}
         changePercent={confirmModalItem?.changePercent ?? 0}
         direction={confirmModalItem?.direction ?? "down"}
         onConfirm={handleConfirmPriceChange}

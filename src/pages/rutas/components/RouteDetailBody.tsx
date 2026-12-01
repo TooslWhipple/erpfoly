@@ -27,12 +27,13 @@ interface RouteDetailBodyProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   canEditArticles: boolean;
-  canUpdateRoute: boolean;
+  canModifyRoute: boolean;
   cartaPanelKey: number;
   pendingCartaLocalFile: File | undefined;
   savingCarta: boolean;
   loadingDriver: boolean;
   loadingAssistant: boolean;
+  loadingVehicle: boolean;
   onSaveCartaPorte: () => void;
   onAddOrders: () => void;
   onAddOrdersForBranch: (branchId: number) => void;
@@ -49,10 +50,18 @@ interface RouteDetailBodyProps {
     orderNumber: string,
     articleName: string,
   ) => void;
+  onRequestRemoveStop: (
+    stopId: number,
+    branchId: number,
+    branchName: string,
+  ) => void;
+  onAddScheduledStop: (branchId: number, branchName: string) => void;
+  originBranchId: number | null;
   onAddDriver: () => void;
   onAddAssistant: () => void;
   onRemoveDriver: () => void;
   onRemoveAssistant: (assistantId: string) => void;
+  onAssignVehicle: (vehicleId: number | null) => void;
 }
 
 export function RouteDetailBody({
@@ -61,12 +70,13 @@ export function RouteDetailBody({
   activeTab,
   onTabChange,
   canEditArticles,
-  canUpdateRoute,
+  canModifyRoute,
   cartaPanelKey,
   pendingCartaLocalFile,
   savingCarta,
   loadingDriver,
   loadingAssistant,
+  loadingVehicle,
   onSaveCartaPorte,
   onAddOrders,
   onAddOrdersForBranch,
@@ -74,10 +84,14 @@ export function RouteDetailBody({
   onRemoveServerDocument,
   onRequestRemoveOrder,
   onRequestRemoveItem,
+  onRequestRemoveStop,
+  onAddScheduledStop,
+  originBranchId,
   onAddDriver,
   onAddAssistant,
   onRemoveDriver,
   onRemoveAssistant,
+  onAssignVehicle,
 }: RouteDetailBodyProps) {
   const routeType = routeDetail.routeType ?? "deliveries";
   const isScheduled = routeType === "scheduled";
@@ -94,6 +108,7 @@ export function RouteDetailBody({
       return null;
     }
     if (activeTab === TAB_CARTA_PORTE) {
+      if (!canModifyRoute) return null;
       return (
         <Button
           variant="outlined"
@@ -107,6 +122,7 @@ export function RouteDetailBody({
       );
     }
     if (!isScheduled) {
+      if (!canEditArticles) return null;
       return (
         <Button
           variant="option"
@@ -152,8 +168,11 @@ export function RouteDetailBody({
           scheduledStops={routeDetail.scheduledStops}
           orders={routeDetail.orders}
           canEdit={canEditArticles}
+          originBranchId={originBranchId}
           onAddOrdersForBranch={onAddOrdersForBranch}
+          onRequestRemoveStop={onRequestRemoveStop}
           onRequestRemoveItem={onRequestRemoveItem}
+          onAddScheduledStop={onAddScheduledStop}
         />
       )}
 
@@ -167,6 +186,7 @@ export function RouteDetailBody({
         <RouteCartaUploadSection
           key={`${resolvedRouteId}-${cartaPanelKey}`}
           serverFiles={routeDetail.cartaPorteRemoteFiles}
+          readOnly={!canModifyRoute}
           onPendingLocalFile={onPendingLocalFile}
           onRemoveServerDocument={onRemoveServerDocument}
         />
@@ -175,13 +195,15 @@ export function RouteDetailBody({
       {activeTab === TAB_DRIVER && (
         <DriverTab
           routeDetail={routeDetail}
-          canManage={canUpdateRoute}
+          canManage={canModifyRoute}
           loadingDriver={loadingDriver}
           loadingAssistant={loadingAssistant}
+          loadingVehicle={loadingVehicle}
           onAddDriver={onAddDriver}
           onAddAssistant={onAddAssistant}
           onRemoveDriver={onRemoveDriver}
           onRemoveAssistant={onRemoveAssistant}
+          onAssignVehicle={onAssignVehicle}
         />
       )}
     </>

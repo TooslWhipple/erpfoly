@@ -1,18 +1,23 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Button, Stack, Typography } from "@mui/material";
+import { useCallback } from "react";
+import { Button, Typography } from "@mui/material";
+import { BiometricCaptureHint } from "@/components/BiometricCaptureModal";
 import { NubariumCapturePreview } from "@/components/NubariumCapturePreview";
-import { CaptureViewport, CaptureErrorState } from "@/components/NubariumCapturePreview/styles";
+import {
+  CaptureErrorState,
+  CaptureStepRoot,
+  CaptureViewport,
+} from "@/components/NubariumCapturePreview/styles";
+import { useNubariumCapture } from "@/hooks/useNubariumCapture";
 import {
   extractIdCaptureImages,
-  getCameraAccessErrorMessage,
-  getNubariumCameraOptions,
+  extractNubariumExecutionId,
   NUBARIUM_ID_CAPTURE_CONFIG,
-  safeClearNubariumCapture,
   translateNubariumError,
   translateNubariumFailReason,
-} from "@/utils/nubariumSdk";
+} from "@/utils/nubarium";
+import type { CameraFacingHint } from "@/utils/cameraDevices";
 
 export interface NubariumIdCaptureResult {
   executionId: string;
@@ -25,8 +30,21 @@ interface NubariumIdCaptureProps {
   active: boolean;
   completed?: boolean;
   completedResult?: NubariumIdCaptureResult | null;
+  videoDeviceId?: string | null;
+  cameraFacing?: CameraFacingHint;
   onSuccess: (result: NubariumIdCaptureResult) => void;
   onReset?: () => void;
+}
+
+function tryFinishIdCapture(payload: unknown): NubariumIdCaptureResult | null {
+  const { frontDataUrl, backDataUrl } = extractIdCaptureImages(
+    payload && typeof payload === "object"
+      ? payload as Parameters<typeof extractIdCaptureImages>[0]
+      : {},
+  );
+  const executionId = extractNubariumExecutionId(payload);
+  if (!frontDataUrl || !backDataUrl || !executionId) return null;
+  return { executionId, frontDataUrl, backDataUrl };
 }
 
 export function NubariumIdCapture({
@@ -34,93 +52,45 @@ export function NubariumIdCapture({
   active,
   completed = false,
   completedResult = null,
+  videoDeviceId = null,
+  cameraFacing,
   onSuccess,
   onReset,
 }: NubariumIdCaptureProps) {
-  const reactId = useId().replace(/:/g, "");
-  const rootElementId = `nubarium-id-capture-${reactId}`;
-  const captureRef = useRef<IdCapture | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const handleSdkSuccess = useCallback((data: unknown) => {
+    const result = tryFinishIdCapture(data);
+    if (!result) return "La captura de la INE no devolvió imágenes válidas.";
+    onSuccess(result);
+    return true;
+  }, [onSuccess]);
 
-  useEffect(() => {
-    if (!active || completed || !token.trim()) return;
+  const handleSdkFail = useCallback((fail: unknown) => {
+    const result = tryFinishIdCapture(fail);
+    if (result) {
+      onSuccess(result);
+      return true;
+    }
+    return false;
+  }, [onSuccess]);
 
-    let cancelled = false;
-    setErrorMessage(null);
-
-    const mountCapture = () => {
-      if (cancelled) return;
-
-      const cameraAccessError = getCameraAccessErrorMessage();
-      if (cameraAccessError) {
-        setErrorMessage(cameraAccessError);
-        return;
-      }
-
-      try {
-        const capture = new IdCapture();
-        captureRef.current = capture;
-
-        capture.init({
-          ...NUBARIUM_ID_CAPTURE_CONFIG,
-          cameras: getNubariumCameraOptions(),
-          rootElement: rootElementId,
-        });
-
-        capture.setToken(token);
-
-        capture
-          .onSuccess((data) => {
-            const { frontDataUrl, backDataUrl } = extractIdCaptureImages(data);
-
-            if (!frontDataUrl || !backDataUrl || !data.id) {
-              setErrorMessage("La captura de la INE no devolvió imágenes válidas.");
-              return;
-            }
-
-            safeClearNubariumCapture(capture, rootElementId);
-            captureRef.current = null;
-
-            onSuccess({
-              executionId: data.id,
-              frontDataUrl,
-              backDataUrl,
-            });
-          })
-          .onFail((fail) => {
-            setErrorMessage(translateNubariumFailReason(fail.reason));
-          })
-          .onError((sdkError) => {
-            setErrorMessage(translateNubariumError(sdkError));
-          });
-
-        capture.load(() => {
-          if (cancelled) return;
-          capture.start();
-        });
-      } catch (mountError) {
-        const rawMessage = mountError instanceof Error ? mountError.message : "";
-        setErrorMessage(
-          rawMessage.toLowerCase().includes("getusermedia")
-            ? (getCameraAccessErrorMessage() ?? "No fue posible acceder a la cámara del dispositivo.")
-            : (rawMessage || "No fue posible iniciar la captura de la INE."),
-        );
-      }
-    };
-
-    mountCapture();
-
-    return () => {
-      cancelled = true;
-      safeClearNubariumCapture(captureRef.current, rootElementId);
-      captureRef.current = null;
-    };
-  }, [active, completed, onSuccess, rootElementId, token]);
+  const { rootElementId, errorMessage, retry } = useNubariumCapture({
+    kind: "id",
+    token,
+    active,
+    completed,
+    videoDeviceId,
+    cameraFacing,
+    initConfig: { ...NUBARIUM_ID_CAPTURE_CONFIG },
+    createCapture: () => new IdCapture() as never,
+    onSdkSuccess: handleSdkSuccess,
+    onSdkFail: handleSdkFail,
+    translateError: translateNubariumError,
+    translateFail: translateNubariumFailReason,
+    fallbackMountError: "No fue posible iniciar la captura de la INE.",
+  });
 
   const handleRetry = () => {
-    safeClearNubariumCapture(captureRef.current, rootElementId);
-    captureRef.current = null;
-    setErrorMessage(null);
+    retry();
     onReset?.();
   };
 
@@ -129,20 +99,26 @@ export function NubariumIdCapture({
   if (showPreview && completedResult) {
     return (
       <NubariumCapturePreview
-        title="INE capturada"
+        bannerTitle="INE capturada"
+        bannerSubtitle="Verifica que ambos lados se lean con claridad."
         images={[
           { label: "Frontal", alt: "INE frontal", src: completedResult.frontDataUrl },
           { label: "Posterior", alt: "INE posterior", src: completedResult.backDataUrl },
         ]}
-        retryLabel="Volver a capturar INE"
         onRetry={handleRetry}
       />
     );
   }
 
   return (
-    <Stack spacing={2} alignItems="center">
+    <CaptureStepRoot>
       <CaptureViewport id={rootElementId} />
+
+      {!errorMessage ? (
+        <BiometricCaptureHint>
+          Coloca la INE dentro del marco, con buena luz y sin reflejos.
+        </BiometricCaptureHint>
+      ) : null}
 
       {errorMessage ? (
         <CaptureErrorState>
@@ -154,6 +130,6 @@ export function NubariumIdCapture({
           </Button>
         </CaptureErrorState>
       ) : null}
-    </Stack>
+    </CaptureStepRoot>
   );
 }

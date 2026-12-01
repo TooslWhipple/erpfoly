@@ -11,10 +11,25 @@ import {
 } from "@mui/material";
 import numeral from "numeral";
 import { Breadcrumbs } from "@/components";
-import type { StatusChipVariant } from "@/components/StatusChip";
 import { StatusChip } from "@/components/StatusChip";
+import { SendToCostingModal } from "@/components/ReceptionOrdersModal/SendToCostingModal";
+import { PrinterSetupDialog } from "@/components/printing";
+import { useLabelPrinter } from "@/hooks/printing/useLabelPrinter";
+import {
+  getReceptionLabelCounts,
+  resolveReceptionPrintParams,
+} from "@/lib/reception/label-print";
+import {
+  getReceptionById,
+  updateReception,
+  type ReceptionDetail,
+} from "@/services/recepcion-mercancias.service";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { formatDate } from "@/utils/date";
-import { getReceptionById, type ReceptionDetail } from "@/services/recepcion-mercancias.service";
+import {
+  canEditMerchandiseReception,
+  getMerchandiseReceptionStatusPresentation,
+} from "@/utils/merchandise-reception";
 import {
   PageContainer,
   PageHeader,
@@ -43,32 +58,10 @@ import {
   InvoiceCardDate,
   InvoiceCardAmount,
   InvoiceTotalCard,
+  InvoiceGuideLine,
+  InvoiceGuidePanel,
   Table,
 } from "@/styles/recepcion-mercancias/index.styles";
-
-function getStatusChip(status: string): {
-  label: string;
-  variant: StatusChipVariant;
-} | null {
-  switch (status) {
-    case "draft":
-      return { label: "Borrador", variant: "default" };
-    case "pre_captured":
-      return { label: "Precapturado", variant: "success" };
-    case "in_costing":
-      return { label: "En costeo", variant: "info" };
-    case "costed":
-      return { label: "Costeado", variant: "success" };
-    case "cancelled":
-      return { label: "Cancelado", variant: "warning" };
-    default:
-      return null;
-  }
-}
-
-function isEditable(status: string): boolean {
-  return status === "draft" || status === "pre_captured";
-}
 
 function calculateProgress(received: number, ordered: number): number {
   if (ordered === 0) return 0;
@@ -77,11 +70,22 @@ function calculateProgress(received: number, ordered: number): number {
 
 export default function RecepcionDetalle() {
   const router = useRouter();
+  const showError = useSnackbarStore((state) => state.showError);
+  const {
+    progress: printProgress,
+    isConfigured,
+    printerProfile,
+    acknowledgePrinterSetup,
+    printReceptionLabels,
+  } = useLabelPrinter();
   const [reception, setReception] = useState<ReceptionDetail | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(
     "loading",
   );
   const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [printerSetupOpen, setPrinterSetupOpen] = useState(false);
 
   const id = router.isReady ? Number(router.query.id) : null;
 
@@ -113,6 +117,61 @@ export default function RecepcionDetalle() {
       cancelled = true;
     };
   }, [idIsValid, id]);
+
+  const handleOpenPrintLabels = () => {
+    if (!reception) return;
+    if (!isConfigured) {
+      setPrinterSetupOpen(true);
+      return;
+    }
+    setConfirmOpen(true);
+  };
+
+  const handlePrinterSetupConfirm = () => {
+    acknowledgePrinterSetup();
+    setPrinterSetupOpen(false);
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmPrint = async () => {
+    if (!reception) return;
+
+    const { totalLabels, extraLabels } = getReceptionLabelCounts(
+      reception.items,
+      reception.printedLabelsCount,
+    );
+    const { mode, skip } = resolveReceptionPrintParams(
+      reception.printedLabelsCount,
+      totalLabels,
+    );
+
+    setConfirmLoading(true);
+    try {
+      await printReceptionLabels(reception.id, {
+        mode,
+        skip,
+      });
+
+      if (extraLabels > 0) {
+        const result = await updateReception(reception.id, {
+          printed_labels_count: totalLabels,
+        });
+        if (result.data) {
+          setReception(result.data);
+        }
+      }
+
+      setConfirmOpen(false);
+    } catch (printErr) {
+      const message =
+        printErr instanceof Error
+          ? printErr.message
+          : "No se pudieron imprimir las etiquetas";
+      showError(message);
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
 
   const loading = loadState === "loading" && !reception;
 
@@ -154,16 +213,30 @@ export default function RecepcionDetalle() {
 
   const totalOrdered = reception.items.reduce((sum, item) => sum + item.quantity, 0);
   const totalReceived = reception.items.reduce((sum, item) => sum + item.received, 0);
+  const { totalLabels, extraLabels } = getReceptionLabelCounts(
+    reception.items,
+    reception.printedLabelsCount,
+  );
+  const confirmVariant = resolveReceptionPrintParams(
+    reception.printedLabelsCount,
+    totalLabels,
+  ).variant;
+  const canPrintLabels =
+    reception.status === "pre_captured" && totalReceived > 0;
+  const awaitingCapture =
+    reception.status === "pre_authorized" && reception.items.length === 0;
   const progress = calculateProgress(totalReceived, totalOrdered);
   const invoicesTotal = reception.invoices.reduce((sum, inv) => sum + inv.amount, 0);
-  const statusChip = getStatusChip(reception.status);
+  const statusChip = getMerchandiseReceptionStatusPresentation(reception.status);
   const deliveryDate =
     reception.items
       .map((i) => i.scheduledDeliveryDate)
       .filter((d): d is string => Boolean(d))
       .sort()[0] ?? null;
-  const canEdit = isEditable(reception.status);
+  const canEdit = canEditMerchandiseReception(reception.status);
   const orderDate = formatDate(reception.createdAt, "dateLong");
+  const goToCapture = () =>
+    router.push(`/recepcion-mercancias/${reception.id}/editar`);
 
   return (
     <PageContainer>
@@ -182,22 +255,32 @@ export default function RecepcionDetalle() {
               size="small"
             />
           )}
-          <ActionButton
-            variant="outlined"
-            color="inherit"
-            onClick={() => router.push("/recepcion-mercancias")}
-          >
-            Volver
-          </ActionButton>
           {canEdit && (
             <ActionButton
               variant="outlined"
-              color="primary"
-              onClick={() =>
-                router.push(`/recepcion-mercancias/${reception.id}/editar`)
-              }
+              color="inherit"
+              onClick={goToCapture}
             >
               Editar
+            </ActionButton>
+          )}
+          {awaitingCapture && (
+            <ActionButton
+              variant="contained"
+              color="primary"
+              onClick={goToCapture}
+            >
+              Continuar captura
+            </ActionButton>
+          )}
+          {canPrintLabels && (
+            <ActionButton
+              variant="outlined"
+              color="inherit"
+              onClick={handleOpenPrintLabels}
+              disabled={printProgress != null}
+            >
+              Imprimir etiquetas
             </ActionButton>
           )}
           {reception.costeo && (
@@ -256,11 +339,17 @@ export default function RecepcionDetalle() {
         )}
       </Stack>
 
-      <ProgressSection>
-        <ProgressBarContainer>
-          <StyledProgressBar variant="determinate" value={progress} />
-        </ProgressBarContainer>
-      </ProgressSection>
+      {awaitingCapture ? (
+        <Typography variant="body2" color="text.secondary">
+          Sin captura
+        </Typography>
+      ) : (
+        <ProgressSection>
+          <ProgressBarContainer>
+            <StyledProgressBar variant="determinate" value={progress} />
+          </ProgressBarContainer>
+        </ProgressSection>
+      )}
 
       <ContentLayout>
         <Stack spacing={2} flex="1 1 0">
@@ -286,7 +375,9 @@ export default function RecepcionDetalle() {
                   <StyledTableRow>
                     <StyledTableCell colSpan={5} align="center">
                       <Typography variant="body2" color="text.secondary">
-                        Esta recepción no tiene artículos
+                        {reception.status === "pre_authorized"
+                          ? "Aún no capturas cantidades. Usa Continuar captura para registrar lo recibido."
+                          : "Esta recepción no tiene artículos"}
                       </Typography>
                     </StyledTableCell>
                   </StyledTableRow>
@@ -320,8 +411,9 @@ export default function RecepcionDetalle() {
 
           {reception.invoices.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              Esta recepción aún no tiene facturas vinculadas. Se vincularán al
-              enviar a costeo.
+              {reception.status === "pre_authorized"
+                ? "Este folio se abrió sin facturas vinculadas. Vuelve a abrir la recepción con las facturas del proveedor."
+                : "Esta recepción no tiene facturas vinculadas."}
             </Typography>
           ) : (
             <Stack spacing={1}>
@@ -345,10 +437,61 @@ export default function RecepcionDetalle() {
                   {numeral(invoicesTotal).format("$0,0.00")}
                 </Typography>
               </InvoiceTotalCard>
+
+              {reception.invoices.some((invoice) => (invoice.lines ?? []).length > 0) ? (
+                <InvoiceGuidePanel>
+                  {reception.invoices.flatMap((invoice) =>
+                    (invoice.lines ?? []).map((line, index) => (
+                      <InvoiceGuideLine
+                        key={`${invoice.id}-${index}-${line.issuerSku ?? line.description}`}
+                      >
+                        <Typography variant="caption" color="text.secondary">
+                          {invoice.externalId}
+                        </Typography>
+                        <Typography variant="body2" fontWeight={600}>
+                          {line.description}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {line.issuerSku
+                            ? `SKU proveedor: ${line.issuerSku}`
+                            : "Sin SKU de proveedor"}
+                          {" · "}
+                          {line.quantity} ×{" "}
+                          {numeral(line.unitPrice).format("$0,0.00")}
+                        </Typography>
+                      </InvoiceGuideLine>
+                    )),
+                  )}
+                </InvoiceGuidePanel>
+              ) : null}
             </Stack>
           )}
         </Stack>
       </ContentLayout>
+
+      <SendToCostingModal
+        open={confirmOpen}
+        onClose={() => {
+          if (printProgress == null) {
+            setConfirmOpen(false);
+          }
+        }}
+        onConfirm={handleConfirmPrint}
+        variant={confirmVariant}
+        totalArticles={totalReceived}
+        totalLabels={totalLabels}
+        extraLabels={extraLabels}
+        loading={confirmLoading && printProgress == null}
+        printProgress={printProgress}
+        printerName={printerProfile.displayName}
+      />
+
+      <PrinterSetupDialog
+        open={printerSetupOpen}
+        onClose={() => setPrinterSetupOpen(false)}
+        onConfirm={handlePrinterSetupConfirm}
+        printerProfile={printerProfile}
+      />
     </PageContainer>
   );
 }

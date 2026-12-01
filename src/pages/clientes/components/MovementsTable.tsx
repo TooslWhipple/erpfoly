@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { DataTable } from "@/components";
 import type { DataTableColumn } from "@/components";
 import type { StatusChipVariant } from "@/components/TableCrud";
@@ -13,7 +14,7 @@ const MOVEMENT_TYPE_CHIP_VARIANTS: Record<string, StatusChipVariant> = {
   purchase: "default",
 };
 
-const COLUMNS: DataTableColumn<ClientMovementItem>[] = [
+const BASE_COLUMNS: DataTableColumn<ClientMovementItem>[] = [
   {
     id: "type",
     label: "Tipo",
@@ -32,16 +33,50 @@ const COLUMNS: DataTableColumn<ClientMovementItem>[] = [
   { id: "amount", label: "Monto", type: "currency", align: "right" },
 ];
 
+const RECEIPT_COLUMN: DataTableColumn<ClientMovementItem> = {
+  id: "receipt_folio",
+  label: "Comprobante",
+  format: (value) => (value ? String(value) : "—"),
+};
+
 export interface MovementsTableProps {
   movements: ClientMovementItem[];
   loading?: boolean;
+  showReceiptColumn?: boolean;
+  renderRowOptions?: (movement: ClientMovementItem) => ReactNode;
   onRowClick?: (movement: ClientMovementItem) => void;
 }
 
-export function MovementsTable({ movements, loading, onRowClick }: MovementsTableProps) {
+export function MovementsTable({
+  movements,
+  loading,
+  showReceiptColumn = false,
+  renderRowOptions,
+  onRowClick,
+}: MovementsTableProps) {
+  let columns = showReceiptColumn
+    ? [
+        ...BASE_COLUMNS.slice(0, 4),
+        RECEIPT_COLUMN,
+        ...BASE_COLUMNS.slice(4),
+      ]
+    : [...BASE_COLUMNS];
+
+  if (renderRowOptions) {
+    columns = [
+      ...columns,
+      {
+        id: "_options",
+        label: "Opciones",
+        align: "right",
+        format: (_value, row) => renderRowOptions(row),
+      },
+    ];
+  }
+
   return (
     <DataTable<ClientMovementItem>
-      columns={COLUMNS}
+      columns={columns}
       rows={movements}
       rowKey="id"
       emptyMessage="No hay registros"

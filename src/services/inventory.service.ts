@@ -18,6 +18,7 @@ import {
   type ProductDetailDto,
 } from "@/services/productos.service";
 import { getBranchesCatalog } from "@/services/branches.service";
+import { formatInventoryActivityDescription } from "@/utils/inventory-activity-description";
 
 const INVENTORY_BASE = "/inventory";
 
@@ -29,6 +30,7 @@ export interface InventoryListApiRow {
   id: number;
   code: string;
   status: "active" | "inactive";
+  isDiscontinued: boolean;
   name: string;
   department: string;
   line: string;
@@ -40,11 +42,35 @@ export interface InventoryListApiRow {
 
 export type InventoryListItem = InventoryListApiRow;
 
+export type InventoryQuantityFilter = "inStock" | "inTransit" | "damaged";
+
+const INVENTORY_QUANTITY_FILTERS: readonly InventoryQuantityFilter[] = [
+  "inStock",
+  "inTransit",
+  "damaged",
+];
+
+function isInventoryQuantityFilter(
+  value: unknown,
+): value is InventoryQuantityFilter {
+  return (
+    typeof value === "string" &&
+    (INVENTORY_QUANTITY_FILTERS as readonly string[]).includes(value)
+  );
+}
+
+export type InventorySortField = InventoryQuantityFilter;
+
+export type InventorySortOrder = "asc" | "desc";
+
 export interface GetInventoryListParams {
   page: number;
   limit: number;
   search?: string;
   status?: string;
+  quantityFilter?: InventoryQuantityFilter;
+  sortField?: InventorySortField;
+  sortOrder?: InventorySortOrder;
   [key: string]: unknown;
 }
 
@@ -63,6 +89,7 @@ export interface InventoryDetailApiResponse {
     shortName: string;
     description: string | null;
     status: "active" | "inactive";
+    isDiscontinued: boolean;
     department: { id: number; code: string; name: string };
     line: { id: number; code: string; name: string };
     warranty: string | null;
@@ -77,7 +104,10 @@ export interface InventoryDetailApiResponse {
     id: string;
     branchId: number;
     branchName: string;
-    stock: number;
+    stock?: number;
+    physicalTotal: number;
+    available: number;
+    pendingDelivery: number;
     ordered: number;
     inTransit: number;
     damaged: number;
@@ -138,6 +168,7 @@ export function mapInventoryDetailResponse(
       shortName: p.shortName,
       description: p.description ?? "",
       status: p.status,
+      isDiscontinued: p.isDiscontinued,
       department: {
         id: String(p.department.id),
         code: p.department.code,
@@ -159,7 +190,11 @@ export function mapInventoryDetailResponse(
     branchInventory: data.branches.map((b) => ({
       id: b.id,
       branchName: b.branchName,
-      stock: b.stock,
+      physicalTotal: b.physicalTotal,
+      available: b.available,
+      pendingDelivery: b.pendingDelivery,
+      inTransit: b.inTransit,
+      damaged: b.damaged,
       creditPrice: b.creditPrice,
       price: b.price,
     })),
@@ -266,6 +301,9 @@ export async function getInventoryList(
   if (query.status === "all") {
     delete query.status;
   }
+  if (!isInventoryQuantityFilter(query.quantityFilter)) {
+    delete query.quantityFilter;
+  }
   return get<PaginatedRowsResponse<InventoryListItem>>(
     buildListUrl(INVENTORY_BASE, query),
   );
@@ -302,12 +340,30 @@ export async function getInventoryActivity(
   sku: string,
   params?: { page?: number; limit?: number },
 ): Promise<ApiResult<PaginatedRowsResponse<ActivityLogEntry>>> {
-  return get<PaginatedRowsResponse<InventoryActivityApiRow>>(
+  const result = await get<PaginatedRowsResponse<InventoryActivityApiRow>>(
     buildListUrl(
       `${INVENTORY_BASE}/${encodeURIComponent(sku)}/activity`,
       params ?? {},
     ),
   );
+
+  if (result.error || result.data === null) {
+    return { data: null, error: result.error };
+  }
+
+  return {
+    data: {
+      ...result.data,
+      rows: result.data.rows.map((row) => ({
+        ...row,
+        description:
+          row.type === "inventory"
+            ? formatInventoryActivityDescription(row.description)
+            : row.description,
+      })),
+    },
+    error: null,
+  };
 }
 
 /**

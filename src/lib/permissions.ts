@@ -17,19 +17,29 @@ export type PermissionModule =
   | "cajas"
   | "clientes"
   | "clientes.morosidad"
+  | "clientes.morosidad-listas"
   | "clientes.cobranza"
   | "pedidos"
+  | "pedidos.nuevo"
   | "traspasos"
+  | "traspasos.editar"
+  | "traspasos.incidencias"
   | "solicitudes_descuento"
   | "inventario"
   | "inventario.mercancia_danada"
   | "inventario.hojas_recuperacion"
+  | "inventario.inventario_fisico"
   | "inventario.liquidaciones"
   | "recepcion_mercancias"
   | "costeos"
   | "facturas"
   | "facturas.solicitudes"
   | "facturas.gastos_generales"
+  | "facturas.categorias_gastos"
+  | "facturas.deudores_diversos"
+  | "facturas.solicitudes_gastos"
+  | "facturas.cajas_chicas"
+  | "facturas.configuraciones_gastos"
   | "facturas.proveedores"
   | "facturas.discrepancias"
   | "atencion_cliente"
@@ -45,6 +55,7 @@ export type PermissionModule =
   | "catalogos.cajas"
   | "catalogos.proveedores"
   | "catalogos.proveedores_reparaciones"
+  | "catalogos.vehiculos"
   | "catalogos.usuarios"
   | "catalogos.vendedores"
   | "catalogos.roles"
@@ -56,6 +67,9 @@ export type PermissionModule =
   | "catalogos.tipos-transaccion"
   | "catalogos.polizas-sistema"
   | "catalogos.polizas"
+  | "catalogos.agrupamientos-sucursales"
+  | "entregas"
+  | "entregas.resguardos"
   | "ventas"
   | "cotizaciones"
   | "reportes";
@@ -107,6 +121,10 @@ export const CUSTOMER_DELINQUENCY_READ = CUSTOMER_DELINQUENCY_PERMISSIONS.read;
 export const CUSTOMER_DELINQUENCY_UPDATE = CUSTOMER_DELINQUENCY_PERMISSIONS.update;
 export const CUSTOMER_DELINQUENCY_DELETE = CUSTOMER_DELINQUENCY_PERMISSIONS.delete;
 
+export const CUSTOMER_DELINQUENCY_LISTS_PERMISSIONS = createCrudPermissions("clientes.morosidad-listas");
+export const CUSTOMER_DELINQUENCY_LISTS_READ = CUSTOMER_DELINQUENCY_LISTS_PERMISSIONS.read;
+export const CUSTOMER_DELINQUENCY_LISTS_UPDATE = CUSTOMER_DELINQUENCY_LISTS_PERMISSIONS.update;
+
 export const CUSTOMER_COLLECTION_PERMISSIONS = createCrudPermissions("clientes.cobranza");
 export const CUSTOMER_COLLECTION_CREATE = CUSTOMER_COLLECTION_PERMISSIONS.create;
 export const CUSTOMER_COLLECTION_READ = CUSTOMER_COLLECTION_PERMISSIONS.read;
@@ -120,11 +138,25 @@ export const ORDERS_READ = ORDERS_PERMISSIONS.read;
 export const ORDERS_UPDATE = ORDERS_PERMISSIONS.update;
 export const ORDERS_DELETE = ORDERS_PERMISSIONS.delete;
 
+// New order screen (`pedidos-nuevo`): its read lets a role browse the order
+// form without `pedidos.create` (it cannot submit the order).
+export const NEW_ORDER_PERMISSIONS = createCrudPermissions("pedidos.nuevo");
+export const NEW_ORDER_READ = NEW_ORDER_PERMISSIONS.read;
+
 export const TRASPASOS_PERMISSIONS = createCrudPermissions("traspasos");
 export const TRASPASOS_CREATE = TRASPASOS_PERMISSIONS.create;
 export const TRASPASOS_READ = TRASPASOS_PERMISSIONS.read;
 export const TRASPASOS_UPDATE = TRASPASOS_PERMISSIONS.update;
 export const TRASPASOS_DELETE = TRASPASOS_PERMISSIONS.delete;
+
+// Edición de un traspaso (`traspasos-editar`, T5)
+export const TRASPASOS_EDIT_PERMISSIONS = createCrudPermissions("traspasos.editar");
+export const TRASPASOS_EDIT = TRASPASOS_EDIT_PERMISSIONS.update;
+
+// Incidencias de traspaso (`traspasos-incidencias`, bandeja del Auditor)
+export const TRASPASOS_INCIDENTS_PERMISSIONS = createCrudPermissions("traspasos.incidencias");
+export const TRASPASOS_INCIDENTS_READ = TRASPASOS_INCIDENTS_PERMISSIONS.read;
+export const TRASPASOS_INCIDENTS_UPDATE = TRASPASOS_INCIDENTS_PERMISSIONS.update;
 
 export const DISCOUNT_REQUESTS_PERMISSIONS = createCrudPermissions("solicitudes_descuento");
 export const DISCOUNT_REQUESTS_CREATE = DISCOUNT_REQUESTS_PERMISSIONS.create;
@@ -150,6 +182,12 @@ export const RECOVERY_SHEETS_CREATE = RECOVERY_SHEETS_PERMISSIONS.create;
 export const RECOVERY_SHEETS_READ = RECOVERY_SHEETS_PERMISSIONS.read;
 export const RECOVERY_SHEETS_UPDATE = RECOVERY_SHEETS_PERMISSIONS.update;
 export const RECOVERY_SHEETS_DELETE = RECOVERY_SHEETS_PERMISSIONS.delete;
+
+export const PHYSICAL_INVENTORY_PERMISSIONS = createCrudPermissions("inventario.inventario_fisico");
+export const PHYSICAL_INVENTORY_CREATE = PHYSICAL_INVENTORY_PERMISSIONS.create;
+export const PHYSICAL_INVENTORY_READ = PHYSICAL_INVENTORY_PERMISSIONS.read;
+export const PHYSICAL_INVENTORY_UPDATE = PHYSICAL_INVENTORY_PERMISSIONS.update;
+export const PHYSICAL_INVENTORY_DELETE = PHYSICAL_INVENTORY_PERMISSIONS.delete;
 
 export const INVENTORY_LIQUIDATIONS_PERMISSIONS = createCrudPermissions("inventario.liquidaciones");
 export const INVENTORY_LIQUIDATIONS_CREATE = INVENTORY_LIQUIDATIONS_PERMISSIONS.create;
@@ -192,6 +230,41 @@ export const GENERAL_EXPENSES_READ = GENERAL_EXPENSES_PERMISSIONS.read;
 export const GENERAL_EXPENSES_UPDATE = GENERAL_EXPENSES_PERMISSIONS.update;
 export const GENERAL_EXPENSES_DELETE = GENERAL_EXPENSES_PERMISSIONS.delete;
 
+// Categorías de gastos (Cuentas por pagar internas)
+export const INTERNAL_PAYABLE_CATEGORIES_PERMISSIONS = createCrudPermissions("facturas.categorias_gastos");
+export const INTERNAL_PAYABLE_CATEGORIES_CREATE = INTERNAL_PAYABLE_CATEGORIES_PERMISSIONS.create;
+export const INTERNAL_PAYABLE_CATEGORIES_READ = INTERNAL_PAYABLE_CATEGORIES_PERMISSIONS.read;
+export const INTERNAL_PAYABLE_CATEGORIES_UPDATE = INTERNAL_PAYABLE_CATEGORIES_PERMISSIONS.update;
+export const INTERNAL_PAYABLE_CATEGORIES_DELETE = INTERNAL_PAYABLE_CATEGORIES_PERMISSIONS.delete;
+
+// Deudores diversos (Empleados)
+export const DIVERSE_DEBTORS_PERMISSIONS = createCrudPermissions("facturas.deudores_diversos");
+export const DIVERSE_DEBTORS_CREATE = DIVERSE_DEBTORS_PERMISSIONS.create;
+export const DIVERSE_DEBTORS_READ = DIVERSE_DEBTORS_PERMISSIONS.read;
+export const DIVERSE_DEBTORS_UPDATE = DIVERSE_DEBTORS_PERMISSIONS.update;
+export const DIVERSE_DEBTORS_DELETE = DIVERSE_DEBTORS_PERMISSIONS.delete;
+
+// Solicitudes de gastos (Viáticos, Solicitud de gastos, Caja chica)
+export const EXPENSE_REQUESTS_PERMISSIONS = createCrudPermissions("facturas.solicitudes_gastos");
+export const EXPENSE_REQUESTS_CREATE = EXPENSE_REQUESTS_PERMISSIONS.create;
+export const EXPENSE_REQUESTS_READ = EXPENSE_REQUESTS_PERMISSIONS.read;
+export const EXPENSE_REQUESTS_UPDATE = EXPENSE_REQUESTS_PERMISSIONS.update;
+export const EXPENSE_REQUESTS_DELETE = EXPENSE_REQUESTS_PERMISSIONS.delete;
+
+// Cajas chicas por sucursal
+export const PETTY_CASH_PERMISSIONS = createCrudPermissions("facturas.cajas_chicas");
+export const PETTY_CASH_CREATE = PETTY_CASH_PERMISSIONS.create;
+export const PETTY_CASH_READ = PETTY_CASH_PERMISSIONS.read;
+export const PETTY_CASH_UPDATE = PETTY_CASH_PERMISSIONS.update;
+export const PETTY_CASH_DELETE = PETTY_CASH_PERMISSIONS.delete;
+
+// Configuraciones de gastos (caja chica y solicitudes de gastos)
+export const EXPENSE_CONFIGS_PERMISSIONS = createCrudPermissions("facturas.configuraciones_gastos");
+export const EXPENSE_CONFIGS_CREATE = EXPENSE_CONFIGS_PERMISSIONS.create;
+export const EXPENSE_CONFIGS_READ = EXPENSE_CONFIGS_PERMISSIONS.read;
+export const EXPENSE_CONFIGS_UPDATE = EXPENSE_CONFIGS_PERMISSIONS.update;
+export const EXPENSE_CONFIGS_DELETE = EXPENSE_CONFIGS_PERMISSIONS.delete;
+
 // Supplier payables (Proveedores - Cuentas por pagar)
 export const SUPPLIER_PAYABLES_PERMISSIONS = createCrudPermissions("facturas.proveedores");
 export const SUPPLIER_PAYABLES_CREATE = SUPPLIER_PAYABLES_PERMISSIONS.create;
@@ -230,6 +303,39 @@ export const CUSTOMER_SUPPORT_REPAIRS_READ = CUSTOMER_SUPPORT_REPAIRS_PERMISSION
 export const CUSTOMER_SUPPORT_REPAIRS_UPDATE = CUSTOMER_SUPPORT_REPAIRS_PERMISSIONS.update;
 export const CUSTOMER_SUPPORT_REPAIRS_DELETE = CUSTOMER_SUPPORT_REPAIRS_PERMISSIONS.delete;
 
+/**
+ * Repair permissions with parent-module fallback.
+ * Roles often only receive `atencion_cliente.*` from the parent screen seed;
+ * granular `atencion_cliente.reparaciones.*` may be missing until sub-screens exist.
+ */
+export function canCreateCustomerSupportRepair(
+  hasPermission: (permission: string) => boolean,
+): boolean {
+  return (
+    hasPermission(CUSTOMER_SUPPORT_REPAIRS_CREATE) ||
+    hasPermission(CUSTOMER_SUPPORT_CREATE) ||
+    hasPermission(CUSTOMER_SUPPORT_UPDATE)
+  );
+}
+
+export function canReadCustomerSupportRepair(
+  hasPermission: (permission: string) => boolean,
+): boolean {
+  return (
+    hasPermission(CUSTOMER_SUPPORT_REPAIRS_READ) ||
+    hasPermission(CUSTOMER_SUPPORT_READ)
+  );
+}
+
+export function canUpdateCustomerSupportRepair(
+  hasPermission: (permission: string) => boolean,
+): boolean {
+  return (
+    hasPermission(CUSTOMER_SUPPORT_REPAIRS_UPDATE) ||
+    hasPermission(CUSTOMER_SUPPORT_UPDATE)
+  );
+}
+
 // Routes
 export const ROUTES_PERMISSIONS = createCrudPermissions("rutas");
 export const ROUTES_CREATE = ROUTES_PERMISSIONS.create;
@@ -255,6 +361,12 @@ export const CATALOG_PROMOTIONS_CREATE = CATALOG_PROMOTIONS_PERMISSIONS.create;
 export const CATALOG_PROMOTIONS_READ = CATALOG_PROMOTIONS_PERMISSIONS.read;
 export const CATALOG_PROMOTIONS_UPDATE = CATALOG_PROMOTIONS_PERMISSIONS.update;
 export const CATALOG_PROMOTIONS_DELETE = CATALOG_PROMOTIONS_PERMISSIONS.delete;
+
+export const CATALOG_BRANCH_GROUPINGS_PERMISSIONS = createCrudPermissions("catalogos.agrupamientos-sucursales");
+export const CATALOG_BRANCH_GROUPINGS_CREATE = CATALOG_BRANCH_GROUPINGS_PERMISSIONS.create;
+export const CATALOG_BRANCH_GROUPINGS_READ = CATALOG_BRANCH_GROUPINGS_PERMISSIONS.read;
+export const CATALOG_BRANCH_GROUPINGS_UPDATE = CATALOG_BRANCH_GROUPINGS_PERMISSIONS.update;
+export const CATALOG_BRANCH_GROUPINGS_DELETE = CATALOG_BRANCH_GROUPINGS_PERMISSIONS.delete;
 
 export const CATALOG_ZONES_PERMISSIONS = createCrudPermissions("catalogos.zonas");
 export const CATALOG_ZONES_CREATE = CATALOG_ZONES_PERMISSIONS.create;
@@ -288,6 +400,12 @@ export const CATALOG_REPAIR_SUPPLIERS_CREATE = CATALOG_REPAIR_SUPPLIERS_PERMISSI
 export const CATALOG_REPAIR_SUPPLIERS_READ = CATALOG_REPAIR_SUPPLIERS_PERMISSIONS.read;
 export const CATALOG_REPAIR_SUPPLIERS_UPDATE = CATALOG_REPAIR_SUPPLIERS_PERMISSIONS.update;
 export const CATALOG_REPAIR_SUPPLIERS_DELETE = CATALOG_REPAIR_SUPPLIERS_PERMISSIONS.delete;
+
+export const CATALOG_VEHICLES_PERMISSIONS = createCrudPermissions("catalogos.vehiculos");
+export const CATALOG_VEHICLES_CREATE = CATALOG_VEHICLES_PERMISSIONS.create;
+export const CATALOG_VEHICLES_READ = CATALOG_VEHICLES_PERMISSIONS.read;
+export const CATALOG_VEHICLES_UPDATE = CATALOG_VEHICLES_PERMISSIONS.update;
+export const CATALOG_VEHICLES_DELETE = CATALOG_VEHICLES_PERMISSIONS.delete;
 
 export const CATALOG_USERS_PERMISSIONS = createCrudPermissions("catalogos.usuarios");
 export const CATALOG_USERS_CREATE = CATALOG_USERS_PERMISSIONS.create;
@@ -355,6 +473,15 @@ export const CATALOG_GENERATED_POLICIES_READ = CATALOG_GENERATED_POLICIES_PERMIS
 export const CATALOG_GENERATED_POLICIES_UPDATE = CATALOG_GENERATED_POLICIES_PERMISSIONS.update;
 export const CATALOG_GENERATED_POLICIES_DELETE = CATALOG_GENERATED_POLICIES_PERMISSIONS.delete;
 
+// Deliveries (Entregas): queue/handover and pickup holds (resguardos)
+export const DELIVERY_HANDOVER_PERMISSIONS = createCrudPermissions("entregas");
+export const DELIVERY_HANDOVER_READ = DELIVERY_HANDOVER_PERMISSIONS.read;
+export const DELIVERY_HANDOVER_UPDATE = DELIVERY_HANDOVER_PERMISSIONS.update;
+
+export const DELIVERY_HOLD_PERMISSIONS = createCrudPermissions("entregas.resguardos");
+export const DELIVERY_HOLD_READ = DELIVERY_HOLD_PERMISSIONS.read;
+export const DELIVERY_HOLD_UPDATE = DELIVERY_HOLD_PERMISSIONS.update;
+
 // Sales (Ventas)
 export const SALES_PERMISSIONS = createCrudPermissions("ventas");
 export const SALES_CREATE = SALES_PERMISSIONS.create;
@@ -386,13 +513,17 @@ export const PERMISSIONS_BY_MODULE = {
   },
   orders: {
     orders: Object.values(ORDERS_PERMISSIONS),
+    newOrder: Object.values(NEW_ORDER_PERMISSIONS),
     traspasos: Object.values(TRASPASOS_PERMISSIONS),
+    transferEdit: Object.values(TRASPASOS_EDIT_PERMISSIONS),
+    transferIncidents: Object.values(TRASPASOS_INCIDENTS_PERMISSIONS),
     discountRequests: Object.values(DISCOUNT_REQUESTS_PERMISSIONS),
   },
   inventory: {
     inventory: Object.values(INVENTORY_PERMISSIONS),
     damagedInventory: Object.values(DAMAGED_INVENTORY_PERMISSIONS),
     recoverySheets: Object.values(RECOVERY_SHEETS_PERMISSIONS),
+    physicalInventory: Object.values(PHYSICAL_INVENTORY_PERMISSIONS),
     liquidations: Object.values(INVENTORY_LIQUIDATIONS_PERMISSIONS),
   },
   merchandiseReception: Object.values(MERCHANDISE_RECEPTION_PERMISSIONS),
@@ -416,11 +547,13 @@ export const PERMISSIONS_BY_MODULE = {
     products: Object.values(CATALOG_PRODUCTS_PERMISSIONS),
     departments: Object.values(CATALOG_DEPARTMENTS_PERMISSIONS),
     promotions: Object.values(CATALOG_PROMOTIONS_PERMISSIONS),
+    branchGroupings: Object.values(CATALOG_BRANCH_GROUPINGS_PERMISSIONS),
     zones: Object.values(CATALOG_ZONES_PERMISSIONS),
     branches: Object.values(CATALOG_BRANCHES_PERMISSIONS),
     cashRegisters: Object.values(CATALOG_CASH_REGISTERS_PERMISSIONS),
     suppliers: Object.values(CATALOG_SUPPLIERS_PERMISSIONS),
     repairSuppliers: Object.values(CATALOG_REPAIR_SUPPLIERS_PERMISSIONS),
+    vehicles: Object.values(CATALOG_VEHICLES_PERMISSIONS),
     users: Object.values(CATALOG_USERS_PERMISSIONS),
     sellers: Object.values(CATALOG_SELLERS_PERMISSIONS),
     roles: Object.values(CATALOG_ROLES_PERMISSIONS),
@@ -428,6 +561,10 @@ export const PERMISSIONS_BY_MODULE = {
     goals: Object.values(CATALOG_GOALS_PERMISSIONS),
     shippingCosts: Object.values(CATALOG_SHIPPING_COSTS_PERMISSIONS),
     points: Object.values(CATALOG_POINTS_PERMISSIONS),
+  },
+  deliveries: {
+    handover: Object.values(DELIVERY_HANDOVER_PERMISSIONS),
+    holds: Object.values(DELIVERY_HOLD_PERMISSIONS),
   },
   sales: Object.values(SALES_PERMISSIONS),
   quotations: Object.values(QUOTATIONS_PERMISSIONS),

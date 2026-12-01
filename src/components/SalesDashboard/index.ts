@@ -1,6 +1,13 @@
-export { buildProgressData } from "./buildProgressData";
+export { buildProgressData, progressDataFromDailySeries } from "./buildProgressData";
+export type { ProgressChartPoint } from "./buildProgressData";
+export { MonthGoalProgressChart } from "./MonthGoalProgressChart";
+export type { MonthGoalProgressChartProps } from "./MonthGoalProgressChart";
 export { SalesDashboardChartTooltip } from "./SalesDashboardChartTooltip";
 export { SalesMonthGoalCard } from "./SalesMonthGoalCard";
 export type { SalesMonthGoalCardProps } from "./SalesMonthGoalCard";
+export { CreditsMonthGoalCard } from "./CreditsMonthGoalCard";
+export type { CreditsMonthGoalCardProps } from "./CreditsMonthGoalCard";
+export { NewCreditsMonthGoalCard } from "./NewCreditsMonthGoalCard";
+export type { NewCreditsMonthGoalCardProps } from "./NewCreditsMonthGoalCard";
 export { MonthlySalesComposedChartCard } from "./MonthlySalesComposedChartCard";
 export type { MonthlySalesComposedChartCardProps } from "./MonthlySalesComposedChartCard";

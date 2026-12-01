@@ -34,10 +34,47 @@ export interface PriceSuggestionItem {
   alternativePrices: PriceSuggestionOption[];
 }
 
+export interface LiquidatedProductItem {
+  id: string;
+  sku: string;
+  productName: string;
+  imageUrl?: string | null;
+  originalPrice: number;
+  liquidationPrice: number;
+  discountPercent: number;
+  stock: number;
+  /** null for products discontinued before the history existed. */
+  origin: LiquidationOrigin | null;
+}
+
+export interface LiquidationOrigin {
+  automatic: boolean;
+  date: string;
+  /** Rule that sent it, e.g. "Menos de 2 ventas en 30 días". */
+  rule: string | null;
+  /** Low rotation discount it had before. */
+  promotionPercent: number | null;
+}
+
+export interface PaginatedLiquidatedProducts {
+  data: LiquidatedProductItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface LowRotationStrategyResponse {
   summary: LowRotationSummaryStats;
   departments: DepartmentLowRotation[];
-  priceSuggestions: PriceSuggestionItem[];
+}
+
+export interface PaginatedPriceSuggestions {
+  data: PriceSuggestionItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 // ============================================================================
@@ -54,13 +91,12 @@ export interface LiquidationRule {
   value: number;
   periodDays: LiquidationRulePeriod;
   promotionPercent: number;
-  redLabelEnabled: boolean;
+  autoDiscontinue: boolean;
 }
 
 export interface DepartmentDetail {
   id: string;
   name: string;
-  articles: PriceSuggestionItem[];
   rules: LiquidationRule[];
 }
 

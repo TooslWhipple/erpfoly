@@ -44,26 +44,7 @@ type BackendBody<T> =
 
 type RetryableAxiosRequestConfig = AxiosRequestConfig & {
 	_retry?: boolean;
-	_rateLimitRetryCount?: number;
 };
-
-const MAX_RATE_LIMIT_RETRIES = 3;
-const DEFAULT_RATE_LIMIT_RETRY_DELAY_MS = 1000;
-
-function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function getRateLimitRetryDelayMs(error: AxiosError): number {
-	const retryAfter = error.response?.headers?.["retry-after"];
-	if (typeof retryAfter === "string" && retryAfter.trim()) {
-		const seconds = Number(retryAfter);
-		if (!Number.isNaN(seconds) && seconds > 0) {
-			return seconds * 1000;
-		}
-	}
-	return DEFAULT_RATE_LIMIT_RETRY_DELAY_MS;
-}
 
 function isRefreshRequest(config: AxiosRequestConfig | undefined): boolean {
 	const url = config?.url ?? "";
@@ -146,21 +127,6 @@ api.interceptors.response.use(
 	},
 	async (error: AxiosError) => {
 		const originalRequest = error.config as RetryableAxiosRequestConfig | undefined;
-
-		if (error.response?.status === 429 && originalRequest) {
-			const retryCount = originalRequest._rateLimitRetryCount ?? 0;
-
-			if (retryCount < MAX_RATE_LIMIT_RETRIES) {
-				originalRequest._rateLimitRetryCount = retryCount + 1;
-				await sleep(getRateLimitRetryDelayMs(error));
-				return api.request(originalRequest);
-			}
-
-			if (shouldShowGlobalErrorToast(originalRequest)) {
-				useSnackbarStore.getState().showError(getErrorMessage(error));
-			}
-			return Promise.reject(error);
-		}
 
 		if (error.response?.status !== 401) {
 			if (shouldShowGlobalErrorToast(originalRequest)) {
@@ -245,10 +211,28 @@ export interface ApiResponse<T> {
 	message?: string;
 }
 
+export interface ApiErrorBlock {
+	code?: string;
+	message: string;
+	productId?: number | null;
+	issuerSku?: string | null;
+	invoiceId?: number;
+	invoicedQuantity?: number;
+	pendingQuantity?: number;
+	invoiceUnitPrice?: number;
+	orderUnitPrice?: number;
+}
+
 export interface ApiError {
 	message: string;
+	status?: number;
 	errors?: Record<string, string[]>;
 	validationMessages?: string[];
+	errorCode?: string;
+	requirementErrors?: { code: string; message: string }[];
+	blocks?: ApiErrorBlock[];
+	/** Extras del error del backend (p. ej. `attemptsLeft`, `cooldownUntil`, `maxDate`). */
+	data?: Record<string, unknown>;
 }
 
 export interface ApiSuccessPayload {
@@ -309,11 +293,91 @@ function messageFromPayload(data: unknown): string | null {
 	return null;
 }
 
+function extractRequirementErrors(
+	data: unknown,
+): { code: string; message: string }[] | undefined {
+	if (data == null || typeof data !== "object" || !("errors" in data)) {
+		return undefined;
+	}
+	const raw = (data as { errors?: unknown }).errors;
+	if (!Array.isArray(raw)) return undefined;
+	const parsed = raw.flatMap((item) => {
+		if (item == null || typeof item !== "object" || !("message" in item)) {
+			return [];
+		}
+		const message = (item as { message?: unknown }).message;
+		if (typeof message !== "string" || !message.trim()) return [];
+		const code = (item as { code?: unknown }).code;
+		return [
+			{
+				code: typeof code === "string" ? code : "",
+				message,
+			},
+		];
+	});
+	return parsed.length > 0 ? parsed : undefined;
+}
+
+function extractBlocksFromPayload(data: unknown): ApiErrorBlock[] | undefined {
+	if (data == null || typeof data !== "object") return undefined;
+	const payload = data as { data?: unknown; blocks?: unknown };
+	const nested = payload.data;
+	const rawBlocks =
+		nested != null &&
+		typeof nested === "object" &&
+		"blocks" in nested &&
+		Array.isArray((nested as { blocks: unknown }).blocks)
+			? (nested as { blocks: unknown[] }).blocks
+			: Array.isArray(payload.blocks)
+				? payload.blocks
+				: null;
+	if (!rawBlocks?.length) return undefined;
+	return rawBlocks
+		.filter(
+			(block): block is Record<string, unknown> =>
+				block != null && typeof block === "object" && "message" in block,
+		)
+		.map((block) => ({
+			code: typeof block.code === "string" ? block.code : undefined,
+			message: String(block.message),
+			productId:
+				typeof block.productId === "number" || block.productId === null
+					? (block.productId as number | null)
+					: undefined,
+			issuerSku:
+				typeof block.issuerSku === "string" || block.issuerSku === null
+					? (block.issuerSku as string | null)
+					: undefined,
+			invoiceId:
+				typeof block.invoiceId === "number" ? block.invoiceId : undefined,
+			invoicedQuantity:
+				typeof block.invoicedQuantity === "number"
+					? block.invoicedQuantity
+					: undefined,
+			pendingQuantity:
+				typeof block.pendingQuantity === "number"
+					? block.pendingQuantity
+					: undefined,
+			invoiceUnitPrice:
+				typeof block.invoiceUnitPrice === "number"
+					? block.invoiceUnitPrice
+					: undefined,
+			orderUnitPrice:
+				typeof block.orderUnitPrice === "number"
+					? block.orderUnitPrice
+					: undefined,
+		}));
+}
+
 function apiErrorFromAxios(error: AxiosError): ApiError {
 	const data = error.response?.data;
+	const status = error.response?.status;
 	const message = messageFromPayload(data);
 	if (message) {
-		const apiError: ApiError = { message: mapApiErrorToUserMessage(message) };
+		const apiError: ApiError = {
+			message: mapApiErrorToUserMessage(message),
+			status,
+		};
 		if (data && typeof data === "object" && "message" in data) {
 			const rawMessage = (data as { message: unknown }).message;
 			if (Array.isArray(rawMessage)) {
@@ -333,10 +397,31 @@ function apiErrorFromAxios(error: AxiosError): ApiError {
 				apiError.validationMessages = rawMessage.map(String);
 			}
 		}
+		if (data && typeof data === "object" && "errorCode" in data) {
+			const code = (data as { errorCode?: unknown }).errorCode;
+			if (typeof code === "string" && code.trim()) {
+				apiError.errorCode = code;
+			}
+		}
+		const requirementErrors = extractRequirementErrors(data);
+		if (requirementErrors?.length) {
+			apiError.requirementErrors = requirementErrors;
+		}
+		if (data && typeof data === "object" && "data" in data) {
+			const extra = (data as { data?: unknown }).data;
+			if (extra && typeof extra === "object" && !Array.isArray(extra)) {
+				apiError.data = extra as Record<string, unknown>;
+			}
+		}
+		const blocks = extractBlocksFromPayload(data);
+		if (blocks?.length) {
+			apiError.blocks = blocks;
+		}
 		return apiError;
 	}
 	return {
 		message: mapApiErrorToUserMessage(error.message || "Network or server error"),
+		status,
 	};
 }
 

@@ -25,9 +25,11 @@ export interface DiscountRequest {
   articleCount: number;
   /** Total amount in currency */
   amount: number;
-  /** Reason label for display */
+  /** Full reason text. The table uses it as the tooltip. */
   reason: string;
   reasonCode?: string;
+  /** Distinct reason labels. More than one renders as "y N más". */
+  reasonLabels?: string[];
   notes?: string | null;
   status: DiscountRequestStatus;
   requestedDiscountPct?: number | null;
@@ -57,10 +59,30 @@ export interface DiscountRequestLineItem {
   brand?: string;
   imageUrl?: string;
   quantity: number;
+  /** Full line quantity when `quantity` is only the discounted pieces. */
+  lineQuantity?: number;
   originalPrice: number;
   discountAmount: number;
   /** originalPrice * quantity - discountAmount */
   total: number;
+  discountRequestItemId?: number | null;
+  reason?: string | null;
+  reasonLabel?: string | null;
+  notes?: string | null;
+  approvedDiscountPct?: number | null;
+  approvedDiscountAmount?: number | null;
+  allocatedAmount?: number | null;
+  /** Portion the special discount is calculated on. */
+  lineBase?: number;
+  units?: DiscountRequestLineUnit[];
+}
+
+export interface DiscountRequestLineUnit {
+  index: number;
+  baseAmount: number;
+  reason?: string | null;
+  reasonLabel?: string | null;
+  notes?: string | null;
 }
 
 export type DeliveryOption = "a_domicilio" | "recoger_sucursal";
@@ -93,6 +115,8 @@ export interface DiscountRequestDetail {
   subtotal: number;
   shipping: number;
   totalBeforeSpecialDiscount: number;
+  /** Merchandise the percentage or fixed amount is calculated on. */
+  discountBaseAmount: number;
   specialDiscountAmount: number;
   totalAfterSpecialDiscount: number;
   downPaymentPct: number;
@@ -102,7 +126,15 @@ export interface DiscountRequestDetail {
   delivery: DiscountRequestDelivery | null;
 }
 
+export type ApproveDiscountLinePayload = {
+  discountRequestItemId: number;
+  unitIndex: number;
+  approvedDiscountPct?: number;
+  approvedDiscountAmount?: number;
+};
+
 export type ApproveDiscountRequestPayload =
+  | { items: ApproveDiscountLinePayload[]; notes?: string }
   | { approvedDiscountPct: number; notes?: string }
   | { approvedDiscountAmount: number; notes?: string };
 

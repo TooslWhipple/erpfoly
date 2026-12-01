@@ -17,7 +17,8 @@ export const ItemContainer = styled('div')({
   display: 'flex',
   alignItems: 'center',
   gap: '16px',
-  padding: '12px 16px'
+  padding: '12px 16px',
+  minWidth: 0,
 });
 
 export const ItemImage = styled('img')(({ theme }) => ({
@@ -64,6 +65,10 @@ export const StepperInput = styled('input')(({ theme }) => ({
   fontWeight: 400,
   outline: 'none',
   backgroundColor: theme.palette.background.paper,
+  '&[aria-invalid="true"]': {
+    color: theme.palette.error.main,
+    outline: `1px solid ${theme.palette.error.main}`,
+  },
   '&::-webkit-inner-spin-button, &::-webkit-outer-spin-button': {
     WebkitAppearance: 'none',
   },

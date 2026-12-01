@@ -7,12 +7,16 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { InputAdornment, Button, Grid } from "@mui/material";
+import { InputAdornment, Button, Stack, Grid } from "@mui/material";
 import { Add as AddIcon } from "@mui/icons-material";
 import { theme } from "@/styles/theme";
 import { usePermissions } from "@/hooks/usePermissions";
 import { TabsWrapper, TabsFadeEdge, StyledTabs, StyledTab } from "./styles";
 import { FormTextField } from "../Form";
+import { FormSelect } from "../Form/FormSelect";
+import { FieldLabel, FieldWrapper } from "../Form/FormSelect.styles";
+import { DateRangeFilter } from "../DateRangePopover";
+import type { DateRangeValue } from "../DateRangePopover";
 import { Search, ChevronLeft, ChevronRight } from "lucide-react";
 
 export interface TabOption {
@@ -46,6 +50,14 @@ export interface ActionButtonConfig {
 
 type TabFiltersLayout = "default" | "contained" | "fullWidth";
 
+export interface SelectFilterConfig {
+  options: SelectFilterOption[];
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+  minWidth?: number;
+}
+
 interface TabFiltersProps {
   tabs: TabOption[];
   activeTab: string;
@@ -57,10 +69,13 @@ interface TabFiltersProps {
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   searchPlaceholder?: string;
-  selectFilter?: {
-    options: SelectFilterOption[];
-    value: string;
-    onChange: (value: string) => void;
+  /** @deprecated Prefer selectFilters for multiple selects */
+  selectFilter?: SelectFilterConfig;
+  selectFilters?: SelectFilterConfig[];
+  dateRangeFilter?: {
+    dateFrom: string;
+    dateTo: string;
+    onChange: (range: DateRangeValue) => void;
     label?: string;
   };
   actions?: ActionButtonConfig[];
@@ -216,6 +231,9 @@ export function TabFilters({
   searchValue = "",
   onSearchChange,
   searchPlaceholder = "Buscar",
+  selectFilter,
+  selectFilters,
+  dateRangeFilter,
   actions,
 }: TabFiltersProps) {
   const { hasPermission } = usePermissions();
@@ -230,45 +248,52 @@ export function TabFilters({
   const hasActions = Boolean(visibleActions && visibleActions.length > 0);
   const singleAction = hasActions && visibleActions!.length === 1;
   const isContainedLayout = layout === "contained";
-  const hasToolbarExtras = showSearch || hasActions;
+  const resolvedSelectFilters = [
+    ...(selectFilters ?? []),
+    ...(selectFilter ? [selectFilter] : []),
+  ];
+  const hasSelectFilters = resolvedSelectFilters.length > 0;
+  const hasDateRangeFilter = Boolean(dateRangeFilter);
+  const hasFilters = hasSelectFilters || hasDateRangeFilter;
+  const hasTools = showSearch || hasActions;
+  const hasToolbar = hasFilters || hasTools;
 
-  if (tabs.length > 0 && isContainedLayout && !hasToolbarExtras) {
+  if (tabs.length > 0 && !hasToolbar) {
     return (
-      <HorizontalTabs
-        tabs={tabs}
-        activeTab={activeTab}
-        onTabChange={onTabChange}
-        disabled={disabled}
-        layout={layout}
-      />
+      <Stack
+        sx={{
+          width: "100%",
+          maxWidth: "100%",
+          minWidth: 0,
+          alignItems: {
+            xs: isContainedLayout ? "stretch" : "flex-start",
+            sm: "flex-start",
+          },
+        }}
+      >
+        <HorizontalTabs
+          tabs={tabs}
+          activeTab={activeTab}
+          onTabChange={onTabChange}
+          disabled={disabled}
+          layout={isContainedLayout ? "contained" : layout}
+        />
+      </Stack>
     );
   }
 
   return (
-    <Grid
-      container
+    <Stack
       spacing={2}
-      alignItems="center"
-      justifyContent={{ xs: "flex-start", md: "space-between" }}
-      wrap="wrap"
       sx={{
         width: "100%",
         maxWidth: "100%",
         minWidth: 0,
         boxSizing: "border-box",
-        flexWrap: "wrap",
       }}
     >
-      <Grid
-        size={{ xs: 12, md: isContainedLayout ? 12 : "auto" }}
-        sx={{
-          minWidth: 0,
-          maxWidth: "100%",
-          flexShrink: 1,
-          overflow: "hidden",
-        }}
-      >
-        {tabs.length > 0 && (
+      {tabs.length > 0 ? (
+        <Stack sx={{ width: "100%", maxWidth: "100%", minWidth: 0 }}>
           <HorizontalTabs
             tabs={tabs}
             activeTab={activeTab}
@@ -276,62 +301,134 @@ export function TabFilters({
             disabled={disabled}
             layout={layout}
           />
-        )}
-      </Grid>
+        </Stack>
+      ) : null}
 
-      <Grid
-        container
-        size={{ xs: 12, md: "auto" }}
-        alignContent={{ xs: "flex-start", md: "flex-end" }}
-        sx={{
-          minWidth: 0,
-          maxWidth: "100%",
-          flexShrink: 0,
-          justifyContent: { xs: "flex-start", md: "flex-end" },
-        }}
-      >
-        {showSearch && (
-          <Grid
-            size={{ xs: 12, sm: 6, md: "auto" }}
-            sx={{ minWidth: 0, maxWidth: "100%" }}
-          >
-            <FormTextField
-              placeholder={searchPlaceholder}
-              value={searchValue}
-              onChange={handleSearchChange}
-              fullWidth={!singleAction}
-              size="small"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search size={18} color={theme.palette.text.secondary} />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Grid>
-        )}
-        {hasActions &&
-          visibleActions!.map((action, index) => (
+      {hasToolbar ? (
+        <Grid
+          container
+          spacing={1.5}
+          alignItems="flex-end"
+          sx={{ width: "100%", minWidth: 0 }}
+        >
+          {resolvedSelectFilters.map((filter, index) => (
             <Grid
-              key={`${action.label}-${index}`}
-              size={{ xs: 12, sm: 6, md: "auto" }}
-              sx={{ minWidth: 0, maxWidth: "100%", flexShrink: 0 }}
+              key={`${filter.label ?? "filter"}-${index}`}
+              size={{ xs: 6, sm: "auto" }}
+              sx={{
+                minWidth: { sm: filter.minWidth ?? 160 },
+                maxWidth: "100%",
+              }}
             >
-              <Button
+              <FormSelect
+                label={filter.label}
+                options={filter.options}
+                value={filter.value}
+                onChange={(event) =>
+                  filter.onChange(String(event.target.value))
+                }
+                size="small"
                 fullWidth
-                variant={action.variant ?? "contained"}
-                color={action.color ?? "primary"}
-                onClick={action.onClick}
-                disabled={action.disabled}
-                startIcon={action.showIcon ? <AddIcon /> : undefined}
-                sx={{ whiteSpace: "nowrap" }}
-              >
-                {action.label}
-              </Button>
+              />
             </Grid>
           ))}
-      </Grid>
-    </Grid>
+
+          {dateRangeFilter ? (
+            <Grid
+              size={{ xs: 6, sm: "auto" }}
+              sx={{ minWidth: { sm: 180 }, maxWidth: "100%" }}
+            >
+              <FieldWrapper>
+                {dateRangeFilter.label ? (
+                  <FieldLabel>{dateRangeFilter.label}</FieldLabel>
+                ) : null}
+                <DateRangeFilter
+                  compact
+                  dateFrom={dateRangeFilter.dateFrom}
+                  dateTo={dateRangeFilter.dateTo}
+                  onChange={dateRangeFilter.onChange}
+                  label={
+                    dateRangeFilter.dateFrom || dateRangeFilter.dateTo
+                      ? undefined
+                      : "Seleccionar"
+                  }
+                />
+              </FieldWrapper>
+            </Grid>
+          ) : null}
+
+          {hasTools ? (
+            <Grid
+              size={{ xs: 12, sm: "auto" }}
+              sx={{
+                ml: { sm: "auto" },
+                minWidth: 0,
+                maxWidth: "100%",
+              }}
+            >
+              <Grid
+                container
+                spacing={1}
+                alignItems="flex-end"
+                justifyContent={{ xs: "flex-start", sm: "flex-end" }}
+                sx={{ width: "100%", minWidth: 0 }}
+              >
+                {showSearch ? (
+                  <Grid
+                    size={{ xs: 6, sm: "auto" }}
+                    sx={{
+                      minWidth: { sm: singleAction ? 220 : 240 },
+                      maxWidth: { sm: 320 },
+                      flex: { sm: 1 },
+                    }}
+                  >
+                    <FormTextField
+                      placeholder={searchPlaceholder}
+                      value={searchValue}
+                      onChange={handleSearchChange}
+                      fullWidth
+                      size="small"
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <Search
+                              size={18}
+                              color={theme.palette.text.secondary}
+                            />
+                          </InputAdornment>
+                        ),
+                      }}
+                    />
+                  </Grid>
+                ) : null}
+                {hasActions
+                  ? visibleActions!.map((action, index) => (
+                      <Grid
+                        key={`${action.label}-${index}`}
+                        size={{ xs: 6, sm: "auto" }}
+                        sx={{ minWidth: 0, maxWidth: "100%", flexShrink: 0 }}
+                      >
+                        <Button
+                          fullWidth
+                          variant={action.variant ?? "contained"}
+                          color={action.color ?? "primary"}
+                          onClick={action.onClick}
+                          disabled={action.disabled}
+                          startIcon={
+                            action.showIcon ? <AddIcon /> : undefined
+                          }
+                          sx={{ whiteSpace: "nowrap" }}
+                        >
+                          {action.label}
+                        </Button>
+                      </Grid>
+                    ))
+                  : null}
+              </Grid>
+            </Grid>
+          ) : null}
+        </Grid>
+      ) : null}
+    </Stack>
   );
 }

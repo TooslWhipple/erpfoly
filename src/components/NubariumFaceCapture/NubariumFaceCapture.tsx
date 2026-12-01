@@ -1,22 +1,33 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Button, Stack, Typography } from "@mui/material";
+import { useCallback } from "react";
+import { Button, Typography } from "@mui/material";
+import { BiometricCaptureHint } from "@/components/BiometricCaptureModal";
 import { NubariumCapturePreview } from "@/components/NubariumCapturePreview";
-import { CaptureViewport, CaptureErrorState } from "@/components/NubariumCapturePreview/styles";
+import {
+  CaptureErrorState,
+  CaptureStepRoot,
+  CaptureViewport,
+} from "@/components/NubariumCapturePreview/styles";
+import { useNubariumCapture } from "@/hooks/useNubariumCapture";
 import {
   extractFaceCaptureImage,
-  getCameraAccessErrorMessage,
-  getNubariumCameraOptions,
+  extractNubariumExecutionId,
   NUBARIUM_FACE_CAPTURE_CONFIG,
-  safeClearNubariumCapture,
   translateNubariumError,
   translateNubariumFailReason,
-} from "@/utils/nubariumSdk";
+} from "@/utils/nubarium";
+import type { CameraFacingHint } from "@/utils/cameraDevices";
 
 export interface NubariumFaceCaptureResult {
   executionId: string;
   faceDataUrl: string;
+}
+
+export interface NubariumFaceComparisonImage {
+  src: string;
+  label?: string;
+  alt?: string;
 }
 
 interface NubariumFaceCaptureProps {
@@ -24,8 +35,25 @@ interface NubariumFaceCaptureProps {
   active: boolean;
   completed?: boolean;
   completedResult?: NubariumFaceCaptureResult | null;
+  comparisonImage?: NubariumFaceComparisonImage | null;
+  videoDeviceId?: string | null;
+  cameraFacing?: CameraFacingHint;
+  acceptFailedLiveness?: boolean;
+  fillParent?: boolean;
+  onInitialized?: () => void;
   onSuccess: (result: NubariumFaceCaptureResult) => void;
   onReset?: () => void;
+}
+
+function tryFinishFaceCapture(payload: unknown): NubariumFaceCaptureResult | null {
+  const faceDataUrl = extractFaceCaptureImage(
+    payload && typeof payload === "object"
+      ? payload as Parameters<typeof extractFaceCaptureImage>[0]
+      : {},
+  );
+  const executionId = extractNubariumExecutionId(payload);
+  if (!faceDataUrl || !executionId) return null;
+  return { executionId, faceDataUrl };
 }
 
 export function NubariumFaceCapture({
@@ -33,113 +61,98 @@ export function NubariumFaceCapture({
   active,
   completed = false,
   completedResult = null,
+  comparisonImage = null,
+  videoDeviceId = null,
+  cameraFacing,
+  acceptFailedLiveness = false,
+  fillParent = false,
+  onInitialized,
   onSuccess,
   onReset,
 }: NubariumFaceCaptureProps) {
-  const reactId = useId().replace(/:/g, "");
-  const rootElementId = `nubarium-face-capture-${reactId}`;
-  const captureRef = useRef<FaceCapture | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const handleSdkSuccess = useCallback((data: unknown) => {
+    const result = tryFinishFaceCapture(data);
+    if (!result) return "La prueba de vida no devolvió una imagen válida.";
+    onSuccess(result);
+    return true;
+  }, [onSuccess]);
 
-  useEffect(() => {
-    if (!active || completed || !token.trim()) return;
+  const handleSdkFail = useCallback((fail: unknown) => {
+    if (!acceptFailedLiveness) return false;
+    const result = tryFinishFaceCapture(fail);
+    if (!result) return false;
+    onSuccess(result);
+    return true;
+  }, [acceptFailedLiveness, onSuccess]);
 
-    let cancelled = false;
-    setErrorMessage(null);
-
-    const mountCapture = () => {
-      if (cancelled) return;
-
-      const cameraAccessError = getCameraAccessErrorMessage();
-      if (cameraAccessError) {
-        setErrorMessage(cameraAccessError);
-        return;
-      }
-
-      try {
-        const capture = new FaceCapture();
-        captureRef.current = capture;
-
-        capture.init({
-          ...NUBARIUM_FACE_CAPTURE_CONFIG,
-          cameras: getNubariumCameraOptions(),
-          rootElement: rootElementId,
-        });
-
-        capture.setToken(token);
-
-        capture
-          .onSuccess((data) => {
-            const faceDataUrl = extractFaceCaptureImage(data);
-
-            if (!faceDataUrl || !data.id) {
-              setErrorMessage("La prueba de vida no devolvió una imagen válida.");
-              return;
-            }
-
-            safeClearNubariumCapture(capture, rootElementId);
-            captureRef.current = null;
-
-            onSuccess({
-              executionId: data.id,
-              faceDataUrl,
-            });
-          })
-          .onFail((fail) => {
-            setErrorMessage(translateNubariumFailReason(fail.reason));
-          })
-          .onError((sdkError) => {
-            setErrorMessage(translateNubariumError(sdkError));
-          });
-
-        capture.load(() => {
-          if (cancelled) return;
-          capture.start();
-        });
-      } catch (mountError) {
-        const rawMessage = mountError instanceof Error ? mountError.message : "";
-        setErrorMessage(
-          rawMessage.toLowerCase().includes("getusermedia")
-            ? (getCameraAccessErrorMessage() ?? "No fue posible acceder a la cámara del dispositivo.")
-            : (rawMessage || "No fue posible iniciar la prueba de vida."),
-        );
-      }
-    };
-
-    mountCapture();
-
-    return () => {
-      cancelled = true;
-      safeClearNubariumCapture(captureRef.current, rootElementId);
-      captureRef.current = null;
-    };
-  }, [active, completed, onSuccess, rootElementId, token]);
+  const { rootElementId, errorMessage, retry } = useNubariumCapture({
+    kind: "face",
+    token,
+    active,
+    completed,
+    videoDeviceId,
+    cameraFacing,
+    initConfig: { ...NUBARIUM_FACE_CAPTURE_CONFIG },
+    createCapture: () => new FaceCapture() as never,
+    onSdkSuccess: handleSdkSuccess,
+    onSdkFail: handleSdkFail,
+    translateError: translateNubariumError,
+    translateFail: translateNubariumFailReason,
+    deferMount: true,
+    onInitialized,
+    fallbackMountError: "No fue posible iniciar la prueba de vida.",
+  });
 
   const handleRetry = () => {
-    safeClearNubariumCapture(captureRef.current, rootElementId);
-    captureRef.current = null;
-    setErrorMessage(null);
+    retry();
     onReset?.();
   };
 
   const showPreview = Boolean(completed && completedResult?.faceDataUrl);
 
   if (showPreview && completedResult) {
+    const images = [
+      {
+        label: "Selfie",
+        alt: "Rostro capturado",
+        src: completedResult.faceDataUrl,
+      },
+    ];
+    if (comparisonImage?.src) {
+      images.push({
+        label: comparisonImage.label ?? "INE frontal",
+        alt: comparisonImage.alt ?? "INE frontal",
+        src: comparisonImage.src,
+      });
+    }
+
     return (
       <NubariumCapturePreview
-        title="Prueba de vida completada"
-        images={[
-          { label: "Selfie", alt: "Selfie del cliente", src: completedResult.faceDataUrl },
-        ]}
-        retryLabel="Repetir prueba de vida"
+        bannerTitle="Rostro capturado"
+        bannerSubtitle="Compara la selfie con la foto de la INE."
+        images={images}
         onRetry={handleRetry}
       />
     );
   }
 
+  if (fillParent) {
+    return (
+      <div style={{ width: "100%", height: "100%", minHeight: 240 }}>
+        <div id={rootElementId} style={{ width: "100%", height: "100%", minHeight: 240 }} />
+      </div>
+    );
+  }
+
   return (
-    <Stack spacing={2} alignItems="center">
+    <CaptureStepRoot>
       <CaptureViewport id={rootElementId} />
+
+      {!errorMessage ? (
+        <BiometricCaptureHint>
+          Pide al cliente que mire a la cámara y se mantenga quieto.
+        </BiometricCaptureHint>
+      ) : null}
 
       {errorMessage ? (
         <CaptureErrorState>
@@ -151,6 +164,6 @@ export function NubariumFaceCapture({
           </Button>
         </CaptureErrorState>
       ) : null}
-    </Stack>
+    </CaptureStepRoot>
   );
 }

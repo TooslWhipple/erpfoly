@@ -19,6 +19,9 @@ import { hasValidGuarantorInformation, useGuarantorTab } from "./tabs/useGuarant
 import { useReferencesTab } from "./tabs/useReferencesTab";
 import { creditApplicationTabIdToSection, type CreditApplicationSectionKey } from "@/utils/credit-application-form";
 import { toDateOnlyString } from "@/utils/date";
+import { toRemoteDocumentFile } from "@/services/files.service";
+import { collectOwnFileIds, toStoredDocumentFile } from "@/utils/credit-application-documents";
+import type { DocumentFileReference } from "@/types/document-file.types";
 import type {
   AddressTabValues,
   BasicInformationFormValues,
@@ -140,6 +143,8 @@ const EMPTY_DOCUMENTATION_VALUES: DocumentationTabValues = {
   employmentProofLetterFiles: [],
   ineFrontFiles: [],
   ineBackFiles: [],
+  faceCaptureFiles: [],
+  persistedFileIds: [],
 };
 
 const EMPTY_GUARANTOR_VALUES: GuarantorTabValues = {
@@ -159,6 +164,7 @@ const EMPTY_GUARANTOR_VALUES: GuarantorTabValues = {
   phone: "",
   identificationFrontFiles: [],
   identificationBackFiles: [],
+  persistedFileIds: [],
   hasSpouse: false,
 };
 
@@ -322,37 +328,33 @@ function mapCreditApplicationToFormValues(
         : [{ id: "reference-1", name: "", relationshipId: "", address: "", phone: "" }],
   };
 
-  const mapDocumentItems = (
-    list:
-      | Array<{
-        id: number;
-        typeCode: string;
-        typeName: string;
-        filePath: string;
-        fileUrl: string;
-      }>
-      | undefined
-  ) =>
-    (list ?? []).map((item) => {
-      const fileNameFromPath = item.filePath.split("/").pop()?.split("?")[0]?.trim();
-      return {
-        id: String(item.id),
-        name: fileNameFromPath || item.typeName,
-        filePath: item.filePath,
-        url: item.fileUrl,
-        uploadedAt: "Cargado",
-      };
-    });
+  const owner = { applicationId: creditApplication.id };
+  const mapDocumentItems = (list: DocumentFileReference[] | undefined) =>
+    (list ?? []).map((reference) => toStoredDocumentFile(toRemoteDocumentFile(reference, owner)));
+
+  const incomeProofFiles = mapDocumentItems(creditApplication.documentation?.incomeProofFiles);
+  const employmentProofLetterFiles = mapDocumentItems(
+    creditApplication.documentation?.employmentProofLetterFiles
+  );
+  const identificationFrontFiles = mapDocumentItems(
+    creditApplication.documentation?.guarantorIneFrontFiles
+  );
+  const identificationBackFiles = mapDocumentItems(
+    creditApplication.documentation?.guarantorIneBackFiles
+  );
 
   const documentation: DocumentationTabValues = {
     requiredAlertVisible: true,
     requiredAlertMessage: "Agrega la documentación solicitada para continuar con la solicitud.",
-    incomeProofFiles: mapDocumentItems(creditApplication.documentation?.incomeProofFiles),
-    employmentProofLetterFiles: mapDocumentItems(
-      creditApplication.documentation?.employmentProofLetterFiles
-    ),
+    incomeProofFiles,
+    employmentProofLetterFiles,
     ineFrontFiles: mapDocumentItems(creditApplication.documentation?.ineFrontFiles),
     ineBackFiles: mapDocumentItems(creditApplication.documentation?.ineBackFiles),
+    faceCaptureFiles: mapDocumentItems(creditApplication.documentation?.faceCaptureFiles),
+    persistedFileIds: collectOwnFileIds(
+      [incomeProofFiles, employmentProofLetterFiles],
+      "supporting"
+    ),
   };
 
   const guarantor: GuarantorTabValues = {
@@ -373,11 +375,11 @@ function mapCreditApplicationToFormValues(
     curp: creditApplication.guarantor?.curp ?? "",
     rfc: creditApplication.guarantor?.rfc ?? "",
     phone: creditApplication.guarantor?.phone ?? "",
-    identificationFrontFiles: mapDocumentItems(
-      creditApplication.documentation?.guarantorIneFrontFiles
-    ),
-    identificationBackFiles: mapDocumentItems(
-      creditApplication.documentation?.guarantorIneBackFiles
+    identificationFrontFiles,
+    identificationBackFiles,
+    persistedFileIds: collectOwnFileIds(
+      [identificationFrontFiles, identificationBackFiles],
+      "supporting"
     ),
     hasSpouse: Boolean(creditApplication.guarantor?.hasSpouse),
   };
@@ -419,6 +421,11 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
   const [additionalInformationRequested, setAdditionalInformationRequested] = useState<
     AdditionalInformationRequestedItem[]
   >([]);
+  const [applicationStatus, setApplicationStatus] = useState<string | null>(null);
+  const [faceMatch, setFaceMatch] = useState<{
+    status: "SUCCESS" | "FAILED" | "NOT_VERIFIED";
+    score: number | null;
+  } | null>(null);
 
   const requestedAdditionalInformationCodes = useMemo(
     () =>
@@ -517,6 +524,8 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
           return;
         }
         setAdditionalInformationRequested(loadedApplication.additionalInformationRequested ?? []);
+        setApplicationStatus(loadedApplication.status ?? null);
+        setFaceMatch(loadedApplication.faceMatch ?? null);
 
         const mappedValues = mapCreditApplicationToFormValues(loadedApplication);
 
@@ -578,6 +587,8 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
     documentationTab.validateValues({
       requireIncomeProof: requiresIncomeProof,
       requireEmploymentProofLetter: requiresEmploymentProofLetter,
+      requireFaceMatchSuccess: !isCreateMode,
+      faceMatchStatus: faceMatch?.status ?? null,
       silent: true,
     }) &&
     (!shouldShowGuarantorTab || guarantorTab.validateValues(true));
@@ -641,6 +652,8 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
       return documentationTab.validateValues({
         requireIncomeProof: requiresIncomeProof,
         requireEmploymentProofLetter: requiresEmploymentProofLetter,
+        requireFaceMatchSuccess: !isCreateMode,
+        faceMatchStatus: faceMatch?.status ?? null,
       });
     }
     if (activeTab === "guarantor") {
@@ -655,6 +668,7 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
     documentationTab,
     employmentTab,
     familyTab,
+    faceMatch,
     guarantorTab,
     isCreateMode,
     referencesTab,
@@ -769,6 +783,8 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
     const documentationFormIsValid = documentationTab.validateValues({
       requireIncomeProof: requiresIncomeProof,
       requireEmploymentProofLetter: requiresEmploymentProofLetter,
+      requireFaceMatchSuccess: !isCreateMode,
+      faceMatchStatus: faceMatch?.status ?? null,
     });
     if (!documentationFormIsValid) invalidTabs.push("documentation");
 
@@ -784,6 +800,7 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
     documentationTab,
     employmentTab,
     familyTab,
+    faceMatch,
     guarantorTab,
     isCreateMode,
     referencesTab,
@@ -791,6 +808,25 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
     requiresIncomeProof,
     shouldShowGuarantorTab,
   ]);
+
+  const refreshBiometricsDocumentation = useCallback(async () => {
+    if (!applicationId || isCreateMode) return;
+    const refreshedApplication = await getCreditApplicationDetailOnce(applicationId);
+    if (!refreshedApplication) return;
+    setApplicationStatus(refreshedApplication.status ?? null);
+    setFaceMatch(refreshedApplication.faceMatch ?? null);
+    setDocumentationValuesFromExternal(
+      mapCreditApplicationToFormValues(refreshedApplication).documentation,
+    );
+  }, [applicationId, isCreateMode, setDocumentationValuesFromExternal]);
+
+  const canEditBiometrics = Boolean(
+    applicationId
+    && !isCreateMode
+    && applicationStatus
+    && applicationStatus !== "APPROVED"
+    && applicationStatus !== "CANCELLED",
+  );
 
   const handleSaveActiveTab = useCallback(async (): Promise<boolean> => {
     if (!beginFormAction("validating")) {
@@ -932,6 +968,10 @@ export function useCreditApplicationForm({ applicationId, isCreateMode }: UseCre
     requiresGuarantorInformation,
     missingAdditionalInformationLabels,
     tabsWithMissingRequestedInformation,
+    applicationStatus,
+    faceMatch,
+    canEditBiometrics,
+    refreshBiometricsDocumentation,
     setActiveTab,
     basicInformationTab,
     familyTab,

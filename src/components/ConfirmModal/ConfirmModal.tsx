@@ -38,6 +38,8 @@ export interface ConfirmModalProps {
   open: boolean;
   onClose: () => void;
   onConfirm: () => void | Promise<void>;
+  /** Cancel button. Defaults to `onClose` (X and backdrop still use `onClose`). */
+  onCancel?: () => void;
   /** Called after the close transition finishes. */
   onExited?: () => void;
   title?: string;
@@ -55,6 +57,10 @@ export interface ConfirmModalProps {
   icon?: ReactNode;
   /** Hide the leading icon badge. */
   hideIcon?: boolean;
+  /** Contenido extra (p. ej. campos de formulario) entre la descripción y los botones. */
+  children?: ReactNode;
+  /** Deshabilita el botón de confirmar (p. ej. mientras el formulario es inválido). */
+  confirmDisabled?: boolean;
 }
 
 function resolveType(
@@ -91,6 +97,7 @@ export function ConfirmModal({
   open,
   onClose,
   onConfirm,
+  onCancel,
   onExited,
   title = "Confirmar eliminación",
   description,
@@ -102,6 +109,8 @@ export function ConfirmModal({
   type,
   icon,
   hideIcon = false,
+  children,
+  confirmDisabled = false,
 }: ConfirmModalProps) {
   const [contentSnapshot, setContentSnapshot] = useState<ConfirmModalContentSnapshot | null>(
     null,
@@ -162,6 +171,11 @@ export function ConfirmModal({
     if (!loading) onClose();
   };
 
+  const handleCancel = () => {
+    if (loading) return;
+    (onCancel ?? onClose)();
+  };
+
   const handleConfirm = async () => {
     await onConfirm();
   };
@@ -188,7 +202,7 @@ export function ConfirmModal({
     <Dialog
       open={open}
       onClose={handleClose}
-      maxWidth="sm"
+      maxWidth="xs"
       fullWidth
       TransitionProps={{ onExited: handleTransitionExited }}
       PaperProps={{
@@ -214,12 +228,14 @@ export function ConfirmModal({
           </CloseButton>
         </ModalHeader>
 
+        {children}
+
         <FormActions>
           <Button
             type="button"
             variant="outlined"
             color="primary"
-            onClick={handleDismiss}
+            onClick={handleCancel}
             disabled={loading}
             sx={{ minWidth: 100 }}
           >
@@ -230,7 +246,7 @@ export function ConfirmModal({
             variant="contained"
             color={resolvedConfirmColor}
             onClick={handleConfirm}
-            disabled={loading}
+            disabled={loading || confirmDisabled}
           >
             {loading ? <CircularProgress size={20} color="inherit" /> : content.confirmLabel}
           </ConfirmButton>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import numeral from "numeral";
 import {
   getActiveSaleCredits,
   registerCascadePayment,
@@ -10,23 +11,37 @@ import type { CascadePaymentPayload, CascadePaymentResult } from "@/services/sal
 import { getPaymentTerminalsCatalog } from "@/services/payment-terminals.service";
 import type { PaymentTerminalCatalogItem } from "@/types/payment-terminals.types";
 import { getSessionSummary } from "@/services/cash-register.service";
-import { unwrapOrThrow, get } from "@/lib/axios";
+import { getClientDetail } from "@/services/clients.service";
+import {
+  getOpenClientLayaways,
+  registerLayawayPayment,
+  type OpenClientLayaway,
+} from "@/services/ventas.service";
+import {
+  CASH_REGISTER_SESSION_SUMMARY_KEY,
+  invalidateCashRegisterQueries,
+} from "@/lib/cashRegisterQueries";
+import { getApiErrorMessage, unwrapOrThrow } from "@/lib/axios";
 import type {
   ClientCreditAccount,
   ClientPaymentContext,
   ClientPaymentMethod,
-  ClientPaymentResult,
   PendingInstallment,
   BackendSaleCreditActiveItem,
 } from "@/types/clientPayment.types";
 import { formatDate } from "@/utils/date";
-import dayjs from "@/lib/dayjs";
 import {
   calculateCascadePreview,
   calculateAmountForInstallmentCount,
+  getTotalCollectableAmount,
   getTotalPendingInstallmentsCount,
   type CascadeInstallmentPreview,
 } from "@/utils/cascadePayment";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
+import {
+  getClientPaymentAccessDenial,
+  type ClientPaymentAccessDenialReason,
+} from "@/utils/clientPaymentAccess";
 
 export type PartialRemainderDecision = "apply-next" | "give-change";
 
@@ -36,14 +51,26 @@ interface UseClientPaymentResult {
   fromCashRegister: boolean;
   cashRegisterName: string | null;
   context: ClientPaymentContext | null;
+  accessDeniedReason: ClientPaymentAccessDenialReason | null;
   loading: boolean;
   error: string | null;
   paymentMethod: ClientPaymentMethod;
   isCashDeposit: boolean;
   paymentAmount: number;
   isSubmitting: boolean;
-  paymentResult: ClientPaymentResult | null;
   totalOutstanding: number;
+  totalCollectable: number;
+  /** Apartados abiertos del cliente (sucursal activa de la caja). */
+  layaways: OpenClientLayaway[];
+  /** Monto a abonar por apartado (clave: layawayId), ya topado en lo adeudado. */
+  layawayAmounts: Record<number, number>;
+  layawayTotal: number;
+  layawayOutstanding: number;
+  /** Totales del panel de resumen: crédito + apartados. */
+  summaryOutstanding: number;
+  summaryCollectable: number;
+  summaryAmount: number;
+  hasCredits: boolean;
   change: number;
   hasPartialInstallmentRemainder: boolean;
   partialInstallmentRemainderAmount: number;
@@ -60,6 +87,7 @@ interface UseClientPaymentResult {
   setPaymentMethod: (method: ClientPaymentMethod) => void;
   setIsCashDeposit: (value: boolean) => void;
   setPaymentAmount: (value: number) => void;
+  setLayawayAmount: (layawayId: number, value: number) => void;
   setPaymentAmountByInstallmentCount: (count: number) => void;
   setPaymentTerminalId: (value: number | null) => void;
   setPartialRemainderDecision: (choice: PartialRemainderDecision) => void;
@@ -137,8 +165,11 @@ function mapFrontendToBackendMethod(method: ClientPaymentMethod): "CASH" | "CARD
 export function useClientPayment(): UseClientPaymentResult {
   const router = useRouter();
   const { id, from, caja } = router.query;
+  const queryClient = useQueryClient();
 
   const [context, setContext] = useState<ClientPaymentContext | null>(null);
+  const [accessDeniedReason, setAccessDeniedReason] =
+    useState<ClientPaymentAccessDenialReason | null>(null);
   const [creditOrder, setCreditOrder] = useState<string[]>([]);
   const [excludedCreditIds, setExcludedCreditIds] = useState<string[]>([]);
   const [paymentMethod, setPaymentMethodState] = useState<ClientPaymentMethod>("cash");
@@ -151,6 +182,8 @@ export function useClientPayment(): UseClientPaymentResult {
   // créditos después de haber usado el stepper, en vez de dejar el monto
   // desincronizado sobre créditos que ya no aplican.
   const [stepperInstallmentCount, setStepperInstallmentCount] = useState<number | null>(null);
+  const [layaways, setLayaways] = useState<OpenClientLayaway[]>([]);
+  const [rawLayawayAmounts, setRawLayawayAmounts] = useState<Record<number, number>>({});
 
   // Guards del default de monto al entrar: `hasAppliedDefaultRef` asegura que
   // el default (parcialidad 1) se evalúe una sola vez por vida del hook, y
@@ -172,7 +205,6 @@ export function useClientPayment(): UseClientPaymentResult {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [paymentResult, setPaymentResult] = useState<ClientPaymentResult | null>(null);
 
   const routerReady = router.isReady;
   const clientId = typeof id === "string" ? id : null;
@@ -184,22 +216,44 @@ export function useClientPayment(): UseClientPaymentResult {
 
     setLoading(true);
     setError(null);
+    setAccessDeniedReason(null);
 
     try {
       const numericClientId = parseInt(clientId, 10);
-      const result = await getActiveSaleCredits(numericClientId, 1, 50);
-      const data = unwrapOrThrow(result);
+      const [clientDetailResult, creditsResult, layawaysResult] = await Promise.all([
+        getClientDetail(numericClientId),
+        getActiveSaleCredits(numericClientId, 1, 50),
+        getOpenClientLayaways(numericClientId),
+      ]);
+      const clientDetail = unwrapOrThrow(clientDetailResult);
+      const data = unwrapOrThrow(creditsResult);
+      const activeCredits = data.rows ?? [];
+      // Los apartados dependen de la caja activa del usuario: si no se pueden
+      // consultar (p. ej. sin sesión de caja) el cobro de crédito sigue igual.
+      const openLayaways = layawaysResult.error ? [] : (layawaysResult.data?.rows ?? []);
+      setLayaways(openLayaways);
+      setRawLayawayAmounts({});
 
-      if (!data.rows || data.rows.length === 0) {
-        const clientResult = await get(`/clients/${numericClientId}/detail`);
-        const clientData = unwrapOrThrow(clientResult) as { firstName?: string; lastSurname?: string; phoneNumber?: string } | null;
+      const denial = getClientPaymentAccessDenial({
+        creditApplicationId: clientDetail.creditApplicationId,
+        status: clientDetail.status,
+        activeCredits,
+        openLayaways,
+      });
 
+      if (denial) {
+        setAccessDeniedReason(denial);
+        setContext(null);
+        setCreditOrder([]);
+        setExcludedCreditIds([]);
+        return;
+      }
+
+      if (activeCredits.length === 0) {
         setContext({
           clientId,
-          clientName: clientData
-            ? `${clientData.firstName ?? ""} ${clientData.lastSurname ?? ""}`.trim() || "Cliente"
-            : "Cliente",
-          clientPhone: clientData?.phoneNumber ?? "",
+          clientName: clientDetail.fullName || "Cliente",
+          clientPhone: "",
           creditAccounts: [],
         });
         setCreditOrder([]);
@@ -208,7 +262,7 @@ export function useClientPayment(): UseClientPaymentResult {
       }
 
       const creditDetails = await Promise.all(
-        data.rows.map(async (item: BackendSaleCreditActiveItem) => {
+        activeCredits.map(async (item: BackendSaleCreditActiveItem) => {
           try {
             const detailResult = await getSaleCreditDetail(item.id);
             const detail = unwrapOrThrow(detailResult);
@@ -234,13 +288,11 @@ export function useClientPayment(): UseClientPaymentResult {
         })
         .sort((a, b) => new Date(a.purchaseDate).getTime() - new Date(b.purchaseDate).getTime());
 
-      const firstAccount = accounts[0];
-      const clientName = firstAccount ? "Cliente" : "Cliente";
-      const clientPhone = data.rows[0]?.client_phone ?? "";
+      const clientPhone = activeCredits[0]?.client_phone ?? "";
 
       setContext({
         clientId,
-        clientName,
+        clientName: clientDetail.fullName || "Cliente",
         clientPhone,
         creditAccounts: accounts,
       });
@@ -249,6 +301,8 @@ export function useClientPayment(): UseClientPaymentResult {
     } catch (err) {
       console.error("[useClientPayment] Error loading payment context:", err);
       setContext(null);
+      setLayaways([]);
+      setAccessDeniedReason(null);
       setError("Error al cargar la información del cliente");
     } finally {
       setLoading(false);
@@ -322,6 +376,40 @@ export function useClientPayment(): UseClientPaymentResult {
     [orderedCreditAccounts, excludedCreditIds],
   );
 
+  const totalCollectable = useMemo(
+    () => getTotalCollectableAmount(orderedCreditAccounts, excludedCreditIds),
+    [orderedCreditAccounts, excludedCreditIds],
+  );
+
+  const layawayAmounts = useMemo(() => {
+    const capped: Record<number, number> = {};
+    for (const layaway of layaways) {
+      const raw = rawLayawayAmounts[layaway.layawayId] ?? 0;
+      capped[layaway.layawayId] = Math.min(Math.max(raw, 0), layaway.totalDue);
+    }
+    return capped;
+  }, [layaways, rawLayawayAmounts]);
+
+  const layawayTotal = useMemo(
+    () =>
+      parseFloat(
+        Object.values(layawayAmounts)
+          .reduce((sum, amount) => sum + amount, 0)
+          .toFixed(2),
+      ),
+    [layawayAmounts],
+  );
+
+  const layawayOutstanding = useMemo(
+    () =>
+      parseFloat(layaways.reduce((sum, layaway) => sum + layaway.totalDue, 0).toFixed(2)),
+    [layaways],
+  );
+
+  const setLayawayAmount = useCallback((layawayId: number, value: number) => {
+    setRawLayawayAmounts((prev) => ({ ...prev, [layawayId]: value }));
+  }, []);
+
   const canExceedOutstandingForChange = paymentMethod === "cash" && !isCashDeposit;
 
   const partialCascadeEntry = useMemo(
@@ -387,15 +475,15 @@ export function useClientPayment(): UseClientPaymentResult {
     if (partialRemainderDecision === "give-change") {
       return Math.max(parseFloat((paymentAmount - fullyCoveredCascadeAmount).toFixed(2)), 0);
     }
-    return Math.max(parseFloat((paymentAmount - totalOutstanding).toFixed(2)), 0);
-  }, [paymentAmount, canExceedOutstandingForChange, totalOutstanding, partialRemainderDecision, fullyCoveredCascadeAmount]);
+    return Math.max(parseFloat((paymentAmount - totalCollectable).toFixed(2)), 0);
+  }, [paymentAmount, canExceedOutstandingForChange, totalCollectable, partialRemainderDecision, fullyCoveredCascadeAmount]);
 
   const isCardPayment = paymentMethod === "card";
 
   // La sucursal desde la que se está cobrando el abono en este momento
   // (caja activa del cajero), no la sucursal original de la venta a crédito.
   const activeSessionQuery = useQuery({
-    queryKey: ["cash-register-session-summary"],
+    queryKey: CASH_REGISTER_SESSION_SUMMARY_KEY,
     queryFn: () => getSessionSummary(),
     enabled: isCardPayment,
     staleTime: 60_000,
@@ -410,13 +498,24 @@ export function useClientPayment(): UseClientPaymentResult {
   });
   const paymentTerminals = paymentTerminalsQuery.data ?? [];
 
-  const canRegister =
+  const hasCredits = orderedCreditAccounts.length > 0;
+  // Se cobra crédito solo si el cajero dejó un monto en la cascada; si únicamente
+  // captura apartados, la parte de crédito no interviene en la validación.
+  const isCollectingCredit = hasCredits && paymentAmount > 0;
+  const isCreditPaymentValid =
     totalOutstanding > 0 &&
     paymentAmount > 0 &&
-    (paymentAmount <= totalOutstanding || canExceedOutstandingForChange) &&
+    (paymentAmount <= totalCollectable || canExceedOutstandingForChange) &&
+    !(hasPartialInstallmentRemainder && !partialRemainderDecision);
+
+  const canRegister =
+    (isCollectingCredit ? isCreditPaymentValid : layawayTotal > 0) &&
     !(isCardPayment && !paymentTerminalId) &&
-    !(hasPartialInstallmentRemainder && !partialRemainderDecision) &&
     !isSubmitting;
+
+  const summaryOutstanding = totalOutstanding + layawayOutstanding;
+  const summaryCollectable = totalCollectable + layawayOutstanding;
+  const summaryAmount = Math.min(Math.max(paymentAmount, 0), totalCollectable) + layawayTotal;
 
   const toggleCreditExcluded = useCallback((purchaseId: string) => {
     setExcludedCreditIds((prev) =>
@@ -445,84 +544,120 @@ export function useClientPayment(): UseClientPaymentResult {
     setIsSubmitting(true);
     setError(null);
 
+    const snackbar = useSnackbarStore.getState();
+    // Qué se cobró y qué no, para decirlo claro si algo falla a medias: cada
+    // cobro es una llamada independiente y nunca se reintenta solo.
+    const collected: string[] = [];
+    let creditReceiptId: number | null = null;
+
     try {
       const numericClientId = parseInt(clientId, 10);
-      const includedCreditOrder = orderedCreditAccounts
-        .filter((account) => !excludedCreditIds.includes(account.id))
-        .map((account) => parseInt(account.id, 10));
 
-      const backendPayload: CascadePaymentPayload = {
-        amount:
-          partialRemainderDecision === "give-change"
-            ? fullyCoveredCascadeAmount
-            : canExceedOutstandingForChange
-              ? Math.min(paymentAmount, totalOutstanding)
-              : paymentAmount,
-        payment_method: mapFrontendToBackendMethod(paymentMethod),
-        reference: isCashDeposit ? "Depósito en efectivo" : undefined,
-        notes: isCashDeposit ? "Abono realizado como depósito en efectivo" : undefined,
-        credit_order: includedCreditOrder,
-        payment_terminal_id: isCardPayment ? (paymentTerminalId ?? undefined) : undefined,
-      };
+      if (isCollectingCredit) {
+        const includedCreditOrder = orderedCreditAccounts
+          .filter((account) => !excludedCreditIds.includes(account.id))
+          .map((account) => parseInt(account.id, 10));
 
-      const result = await registerCascadePayment(numericClientId, backendPayload);
-      const backendResult = unwrapOrThrow(result) as CascadePaymentResult;
+        const backendPayload: CascadePaymentPayload = {
+          amount:
+            partialRemainderDecision === "give-change"
+              ? fullyCoveredCascadeAmount
+              : canExceedOutstandingForChange
+                ? Math.min(paymentAmount, totalCollectable)
+                : paymentAmount,
+          payment_method: mapFrontendToBackendMethod(paymentMethod),
+          reference: isCashDeposit ? "Depósito en efectivo" : undefined,
+          notes: isCashDeposit ? "Abono realizado como depósito en efectivo" : undefined,
+          credit_order: includedCreditOrder,
+          payment_terminal_id: isCardPayment ? (paymentTerminalId ?? undefined) : undefined,
+        };
 
-      const allocations: { label: string; amount: number }[] = [];
-      let paidInstallmentsDelta = 0;
-      let firstAffectedAccount: ClientCreditAccount | undefined;
+        const result = await registerCascadePayment(numericClientId, backendPayload);
+        const backendResult = unwrapOrThrow(result) as CascadePaymentResult;
+        collected.push(`Crédito ${numeral(backendPayload.amount).format("$0,0.00")}`);
+        // El crédito ya quedó cobrado: se limpia el monto para que un refetch
+        // posterior no lo vuelva a ofrecer (ni lo cobre dos veces).
+        setStepperInstallmentCount(null);
+        setManualPaymentAmount(0);
+        hasUserInteractedRef.current = true;
 
-      for (const creditResult of backendResult.credits) {
-        const account = context.creditAccounts.find(
-          (a) => a.id === String(creditResult.credit_id),
-        );
-        firstAffectedAccount ??= account;
-
-        for (const installmentResult of creditResult.installments) {
-          const installment = account?.pendingInstallments.find(
-            (i) => i.id === String(installmentResult.id),
+        if (!backendResult.receipt?.id) {
+          snackbar.showError(
+            backendResult.message ||
+              "El abono se registró, pero no se pudo generar el comprobante. No lo cobres de nuevo.",
           );
-          const totalInstallments = installment?.totalInstallments ?? account?.totalInstallments ?? 0;
-          const isFullPayment = installmentResult.status === "PAID";
-          if (isFullPayment) paidInstallmentsDelta += 1;
-
-          const label = isFullPayment
-            ? `Pago de parcialidad ${installmentResult.installment_number} de ${totalInstallments}`
-            : `Abono de parcialidad ${installmentResult.installment_number} de ${totalInstallments}`;
-          if (installmentResult.principal_applied > 0) {
-            allocations.push({ label, amount: installmentResult.principal_applied });
+          if (layawayTotal === 0) {
+            await fetchContext();
+            return;
           }
-          if (installmentResult.late_fee_applied > 0) {
-            allocations.push({
-              label: `Mora de parcialidad ${installmentResult.installment_number}`,
-              amount: installmentResult.late_fee_applied,
-            });
-          }
+        } else {
+          creditReceiptId = backendResult.receipt.id;
         }
       }
 
-      const now = new Date();
-      const dateLabel = dayjs(now).format("D [de] MMMM, YYYY");
+      const layawaysToCharge = layaways.filter(
+        (layaway) => (layawayAmounts[layaway.layawayId] ?? 0) > 0,
+      );
+      for (const layaway of layawaysToCharge) {
+        const amount = layawayAmounts[layaway.layawayId];
+        const label = `${layaway.productName ?? `Apartado ${layaway.folio}`} ${numeral(amount).format("$0,0.00")}`;
+        try {
+          const layawayResult = await registerLayawayPayment(layaway.layawayId, {
+            payment_method: mapFrontendToBackendMethod(paymentMethod),
+            amount,
+            payment_terminal_id: isCardPayment ? (paymentTerminalId ?? undefined) : undefined,
+          });
+          unwrapOrThrow(layawayResult);
+          collected.push(`Apartado ${label}`);
+        } catch (err) {
+          const pending = layawaysToCharge
+            .slice(layawaysToCharge.indexOf(layaway))
+            .map((item) => item.productName ?? item.folio)
+            .join(", ");
+          const done = collected.length > 0 ? collected.join("; ") : "nada";
+          snackbar.showError(
+            `No se pudo cobrar ${label}: ${getApiErrorMessage(err)}. Ya cobrado: ${done}. Sin cobrar: ${pending}. Revisa los saldos antes de volver a cobrar.`,
+          );
+          if (collected.length > 0 || fromCashRegister) {
+            invalidateCashRegisterQueries(queryClient);
+          }
+          await fetchContext();
+          return;
+        }
+      }
 
-      setPaymentResult({
-        id: String(backendResult.credits[0]?.payment_id ?? ""),
-        totalAmount: backendResult.amount_applied,
-        dateLabel,
-        allocations: allocations.length > 0
-          ? allocations
-          : [{ label: "Abono a cuenta", amount: paymentAmount }],
-        clientPhone: context.clientPhone,
-        paidInstallments: (firstAffectedAccount?.paidInstallments ?? 0) + paidInstallmentsDelta,
-        totalInstallments: firstAffectedAccount?.totalInstallments ?? 0,
-        creditsAffectedCount: backendResult.credits.length,
-        receiptUrl: "",
-      });
+      if (fromCashRegister) {
+        invalidateCashRegisterQueries(queryClient);
+      }
 
+      if (creditReceiptId != null) {
+        if (layawaysToCharge.length > 0) {
+          snackbar.showSuccess(`Cobro registrado: ${collected.join("; ")}`);
+        }
+        const params = new URLSearchParams();
+        if (fromCashRegister) {
+          params.set("from", "cajas");
+          if (typeof caja === "string") params.set("caja", caja);
+        }
+        const query = params.toString();
+        await router.replace(
+          `/clientes/${clientId}/abonos/comprobantes/${creditReceiptId}${query ? `?${query}` : ""}`,
+        );
+        return;
+      }
+
+      // Solo apartados: no hay comprobante de crédito al que navegar, así que
+      // se confirma aquí y se recargan los saldos.
+      snackbar.showSuccess(`Cobro registrado: ${collected.join("; ")}`);
       await fetchContext();
     } catch (err) {
       console.error("[useClientPayment] Error submitting payment:", err);
       const message = err instanceof Error ? err.message : "No se pudo registrar el cobro. Intenta de nuevo.";
       setError(message);
+      if (collected.length > 0) {
+        snackbar.showError(`${message}. Ya cobrado: ${collected.join("; ")}.`);
+        await fetchContext();
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -532,16 +667,24 @@ export function useClientPayment(): UseClientPaymentResult {
     clientId,
     context,
     excludedCreditIds,
+    fetchContext,
+    fromCashRegister,
     fullyCoveredCascadeAmount,
     isCardPayment,
     isCashDeposit,
+    isCollectingCredit,
+    layawayAmounts,
+    layawayTotal,
+    layaways,
     orderedCreditAccounts,
     partialRemainderDecision,
     paymentAmount,
     paymentMethod,
+    caja,
     paymentTerminalId,
-    totalOutstanding,
-    fetchContext,
+    queryClient,
+    router,
+    totalCollectable,
   ]);
 
   return {
@@ -550,14 +693,23 @@ export function useClientPayment(): UseClientPaymentResult {
     fromCashRegister,
     cashRegisterName,
     context,
+    accessDeniedReason,
     loading,
     error,
     paymentMethod,
     isCashDeposit,
     paymentAmount,
     isSubmitting,
-    paymentResult,
     totalOutstanding,
+    totalCollectable,
+    layaways,
+    layawayAmounts,
+    layawayTotal,
+    layawayOutstanding,
+    summaryOutstanding,
+    summaryCollectable,
+    summaryAmount,
+    hasCredits,
     change,
     hasPartialInstallmentRemainder,
     partialInstallmentRemainderAmount,
@@ -574,6 +726,7 @@ export function useClientPayment(): UseClientPaymentResult {
     setPaymentMethod,
     setIsCashDeposit,
     setPaymentAmount,
+    setLayawayAmount,
     setPaymentAmountByInstallmentCount,
     setPaymentTerminalId,
     setPartialRemainderDecision,

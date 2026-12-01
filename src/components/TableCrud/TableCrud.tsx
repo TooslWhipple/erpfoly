@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Button, Skeleton, Table, TableBody, Typography } from "@mui/material";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Checkbox, Skeleton, Table, TableBody, Typography } from "@mui/material";
 import { MoreVert as MoreVertIcon } from "@mui/icons-material";
 import numeral from "numeral";
 import { formatDate, formatDateOnly } from "@/utils/date";
@@ -16,16 +16,21 @@ import {
   ActionsHeaderCell,
   ActionsCell,
   ActionsButton,
+  SortableHeaderLabel,
   StyledMenu,
   StyledMenuItem,
   StyledTablePagination,
   EmptyStateContainer,
   StickyHeaderCell,
   StickyCell,
+  ColumnResizeHandle,
 } from "./styles";
 import { ChipGroup } from "../ChipGroup";
 import { StatusChip } from "../StatusChip";
 import type { StatusChipVariant } from "../StatusChip";
+
+const RESIZE_MAX_WIDTH = 720;
+const RESIZE_DEFAULT_MIN_WIDTH = 72;
 
 export type ColumnType = "text" | "number" | "currency" | "percentage" | "date" | "dateOnly" | "boolean" | "chip" | "chipGroup" | "button" | "id";
 
@@ -62,8 +67,23 @@ export interface Column<T> {
   type?: ColumnType;
   size?: ColumnSize;
   maxSize?: ColumnSize;
+  /** Explicit pixel width (used as default when resizable, or as minWidth otherwise). */
+  width?: number;
+  /** Minimum width when the column is resized. */
+  minWidth?: number;
+  /** When table resizable is on, this column can be dragged (default true if width is set). */
+  resizable?: boolean;
+  /**
+   * When the table is wider than the sum of column widths, this column absorbs leftover space.
+   * Only the first flexGrow column is used.
+   */
+  flexGrow?: boolean;
   align?: "left" | "center" | "right";
   truncate?: boolean;
+  /** Allow header label to wrap onto multiple lines. */
+  headerWrap?: boolean;
+  /** Header click sorts this column when the table receives onSortChange. */
+  sortable?: boolean;
   format?: (value: T[keyof T], row: T) => React.ReactNode;
   sticky?: boolean;
   stickyPosition?: "left" | "right";
@@ -93,6 +113,17 @@ export interface RowAction<T> {
   hidden?: boolean | ((row: T) => boolean);
 }
 
+function isRowActionHidden<T>(action: RowAction<T>, row: T): boolean {
+  return typeof action.hidden === "function" ? action.hidden(row) : Boolean(action.hidden);
+}
+
+function rowHasVisibleActions<T>(
+  actions: RowAction<T>[] | undefined,
+  row: T,
+): boolean {
+  return Boolean(actions?.some((action) => !isRowActionHidden(action, row)));
+}
+
 interface TableCrudProps<T> {
   columns: Column<T>[];
   rows: T[];
@@ -107,6 +138,36 @@ interface TableCrudProps<T> {
   onRowsPerPageChange?: (rowsPerPage: number) => void;
   rowsPerPageOptions?: number[];
   onRowClick?: (row: T) => void;
+  hidePagination?: boolean;
+  selectable?: boolean;
+  selectedRowKeys?: Set<string | number>;
+  onSelectedRowKeysChange?: (keys: Set<string | number>) => void;
+  /** When set, the header checkbox selects the full filtered result, not only the visible page. */
+  headerSelection?: {
+    checked: boolean;
+    indeterminate: boolean;
+    onToggle: () => void;
+  };
+  minTableWidth?: number;
+  /** Fill the parent flex height; only the table body scrolls. */
+  fillHeight?: boolean;
+  /** Enable drag-to-resize on column headers (opt-in). */
+  resizable?: boolean;
+  /** Active sort column id. */
+  sortField?: string;
+  sortOrder?: "asc" | "desc";
+  onSortChange?: (field: string, order: "asc" | "desc") => void;
+}
+
+function buildInitialColumnWidths<T>(columns: Column<T>[]): Record<string, number> {
+  const widths: Record<string, number> = {};
+  columns.forEach((column) => {
+    const id = String(column.id);
+    if (column.width != null) {
+      widths[id] = column.width;
+    }
+  });
+  return widths;
 }
 
 export function TableCrud<T>({
@@ -123,16 +184,39 @@ export function TableCrud<T>({
   onRowsPerPageChange,
   rowsPerPageOptions = [10, 25, 50],
   onRowClick,
+  hidePagination = false,
+  selectable = false,
+  selectedRowKeys,
+  onSelectedRowKeysChange,
+  headerSelection,
+  minTableWidth = 650,
+  fillHeight = false,
+  resizable = false,
+  sortField,
+  sortOrder,
+  onSortChange,
 }: TableCrudProps<T>) {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [selectedRow, setSelectedRow] = useState<T | null>(null);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(() =>
+    buildInitialColumnWidths(columns),
+  );
+  const [flexColumnPinned, setFlexColumnPinned] = useState(false);
+  const resizeStateRef = useRef<{
+    columnId: string;
+    startX: number;
+    startWidth: number;
+  } | null>(null);
   const { hasPermission } = usePermissions();
   const visibleActions = actions?.filter((action) => {
     if (!action.permission) return true;
     return hasPermission(action.permission);
   });
 
-  const getColumnWidth = (column: Column<T>): number => {
+  const getDefaultColumnWidth = (column: Column<T>): number => {
+    if (column.width != null) {
+      return column.width;
+    }
     if (column.size) {
       return COLUMN_SIZES[column.size];
     }
@@ -160,12 +244,106 @@ export function TableCrud<T>({
     }
   };
 
+  const getColumnWidth = (column: Column<T>): number => {
+    const id = String(column.id);
+    if (resizable && columnWidths[id] != null) {
+      return columnWidths[id];
+    }
+    return getDefaultColumnWidth(column);
+  };
+
   const getColumnMaxWidth = (column: Column<T>): number | undefined => {
     if (column.maxSize) {
       return COLUMN_SIZES[column.maxSize];
     }
     return undefined;
   };
+
+  const isColumnResizable = (column: Column<T>): boolean => {
+    if (!resizable) return false;
+    if (column.resizable === false) return false;
+    if (column.sticky) return false;
+    if (column.resizable === true) return true;
+    return column.width != null;
+  };
+
+  const flexColumnId = useMemo(() => {
+    if (!resizable) return null;
+    const flexCol = columns.find((column) => column.flexGrow);
+    return flexCol ? String(flexCol.id) : null;
+  }, [columns, resizable]);
+
+  const resolvedMinTableWidth = useMemo(() => {
+    if (!resizable) return minTableWidth;
+    const columnsTotal = columns.reduce((sum, column) => {
+      const id = String(column.id);
+      const width = columnWidths[id] ?? column.width ?? COLUMN_SIZES[column.size ?? "md"];
+      return sum + width;
+    }, 0);
+    const selectionWidth = selectable ? 48 : 0;
+    const actionsWidth = visibleActions && visibleActions.length > 0 ? 56 : 0;
+    return Math.max(minTableWidth, columnsTotal + selectionWidth + actionsWidth);
+  }, [resizable, columns, columnWidths, minTableWidth, selectable, visibleActions]);
+
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
+  const columnWidthsRef = useRef(columnWidths);
+  columnWidthsRef.current = columnWidths;
+
+  const handleResizeMove = useCallback((event: MouseEvent) => {
+    const state = resizeStateRef.current;
+    if (!state) return;
+    const column = columnsRef.current.find((item) => String(item.id) === state.columnId);
+    if (!column) return;
+    const minWidth = column.minWidth ?? RESIZE_DEFAULT_MIN_WIDTH;
+    const nextWidth = Math.min(
+      RESIZE_MAX_WIDTH,
+      Math.max(minWidth, state.startWidth + (event.clientX - state.startX)),
+    );
+    setColumnWidths((prev) => ({ ...prev, [state.columnId]: nextWidth }));
+  }, []);
+
+  const handleResizeEnd = useCallback(() => {
+    resizeStateRef.current = null;
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    window.removeEventListener("mousemove", handleResizeMove);
+    window.removeEventListener("mouseup", handleResizeEnd);
+  }, [handleResizeMove]);
+
+  const handleResizeStart = useCallback(
+    (event: React.MouseEvent, column: Column<T>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const columnId = String(column.id);
+      const currentWidth =
+        columnWidthsRef.current[columnId] ??
+        column.width ??
+        (column.size ? COLUMN_SIZES[column.size] : RESIZE_DEFAULT_MIN_WIDTH);
+      resizeStateRef.current = {
+        columnId,
+        startX: event.clientX,
+        startWidth: currentWidth,
+      };
+      if (flexColumnId === columnId) {
+        setFlexColumnPinned(true);
+      }
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+      window.addEventListener("mousemove", handleResizeMove);
+      window.addEventListener("mouseup", handleResizeEnd);
+    },
+    [flexColumnId, handleResizeEnd, handleResizeMove],
+  );
+
+  useEffect(() => {
+    return () => {
+      window.removeEventListener("mousemove", handleResizeMove);
+      window.removeEventListener("mouseup", handleResizeEnd);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, [handleResizeEnd, handleResizeMove]);
 
   const handleOpenMenu = (event: React.MouseEvent<HTMLElement>, row: T) => {
     setAnchorEl(event.currentTarget);
@@ -260,7 +438,10 @@ export function TableCrud<T>({
             variant={column.buttonVariant || "outlined"}
             color={column.buttonColor || "primary"}
             size="small"
-            onClick={() => column.onButtonClick?.(row)}
+            onClick={(event) => {
+              event.stopPropagation();
+              column.onButtonClick?.(row);
+            }}
           >
             {column.buttonLabel || String(rawValue)}
           </Button>
@@ -269,6 +450,46 @@ export function TableCrud<T>({
       default:
         return String(rawValue ?? "");
     }
+  };
+
+  const getCellStyle = (column: Column<T>): React.CSSProperties => {
+    const width = getColumnWidth(column);
+    const maxWidth = getColumnMaxWidth(column);
+    if (resizable) {
+      const isFlexColumn = flexColumnId === String(column.id) && !flexColumnPinned;
+      return {
+        width: isFlexColumn ? undefined : width,
+        minWidth: width,
+        // Override TruncatedCell's maxWidth: 0 so fixed/flex column widths apply.
+        maxWidth: isFlexColumn ? "none" : width,
+        overflow: column.truncate ? "hidden" : undefined,
+      };
+    }
+    const cellStyle: React.CSSProperties = { minWidth: width };
+    if (maxWidth !== undefined) {
+      cellStyle.maxWidth = maxWidth;
+      cellStyle.width = maxWidth;
+    } else if (column.truncate) {
+      // Override TruncatedCell's maxWidth: 0 so size/width apply without resizable.
+      cellStyle.width = width;
+      cellStyle.maxWidth = width;
+      cellStyle.overflow = "hidden";
+    }
+    return cellStyle;
+  };
+
+  const getTruncateTitle = (
+    value: T[keyof T],
+    column: Column<T>,
+    row: T,
+  ): string => {
+    if (column.format) {
+      const formatted = column.format(value, row);
+      if (typeof formatted === "string") {
+        return formatted;
+      }
+    }
+    return String(value ?? "");
   };
 
   const renderCell = (value: T[keyof T], column: Column<T>, row: T) => {
@@ -284,20 +505,12 @@ export function TableCrud<T>({
       CellComponent = TruncatedCell;
     }
 
-    const width = getColumnWidth(column);
-    const maxWidth = getColumnMaxWidth(column);
-    const cellStyle: React.CSSProperties = { minWidth: width };
-    if (maxWidth !== undefined) {
-      cellStyle.maxWidth = maxWidth;
-      cellStyle.width = maxWidth;
-    }
-
     const cellProps: React.ComponentProps<typeof StyledTableCell> & {
       position?: Column<T>["stickyPosition"];
     } = {
       align: column.align ?? "left",
-      style: cellStyle,
-      title: column.truncate ? String(value ?? "") : undefined,
+      style: getCellStyle(column),
+      title: column.truncate ? getTruncateTitle(value, column, row) : undefined,
       className: column.sticky ? "sticky-cell" : undefined,
     };
 
@@ -314,36 +527,73 @@ export function TableCrud<T>({
 
   const total = totalRows ?? rows?.length ?? 0;
   const hasActions = visibleActions && visibleActions.length > 0;
+  const selectionEnabled = selectable && selectedRowKeys != null && onSelectedRowKeysChange != null;
+
+  const getRowKeyValue = (row: T): string | number => {
+    const value = row[rowKey];
+    if (typeof value === "string" || typeof value === "number") {
+      return value;
+    }
+    return String(value);
+  };
+
+  const visibleRowKeys = rows?.map(getRowKeyValue) ?? [];
+  const allVisibleSelected =
+    selectionEnabled &&
+    visibleRowKeys.length > 0 &&
+    visibleRowKeys.every((key) => selectedRowKeys.has(key));
+  const someVisibleSelected =
+    selectionEnabled &&
+    visibleRowKeys.some((key) => selectedRowKeys.has(key)) &&
+    !allVisibleSelected;
+
+  const handleToggleRow = (row: T) => {
+    if (!selectionEnabled) return;
+    const key = getRowKeyValue(row);
+    const next = new Set(selectedRowKeys);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    onSelectedRowKeysChange(next);
+  };
+
+  const handleToggleAllVisible = () => {
+    if (!selectionEnabled) return;
+    const next = new Set(selectedRowKeys);
+    if (allVisibleSelected) {
+      visibleRowKeys.forEach((key) => next.delete(key));
+    } else {
+      visibleRowKeys.forEach((key) => next.add(key));
+    }
+    onSelectedRowKeysChange(next);
+  };
 
   const renderSkeletonRows = () => {
     const skeletonRows = Array.from({ length: rowsPerPage }, (_, index) => index);
 
     return skeletonRows.map((index) => (
       <StyledTableRow key={`skeleton-${index}`}>
-        {columns.map((column) => {
-          const width = getColumnWidth(column);
-          const maxWidth = getColumnMaxWidth(column);
-          const cellStyle: React.CSSProperties = { minWidth: width };
-          if (maxWidth !== undefined) {
-            cellStyle.maxWidth = maxWidth;
-            cellStyle.width = maxWidth;
-          }
-
-          return (
-            <StyledTableCell
-              key={`skeleton-${index}-${String(column.id)}`}
-              align={column.align ?? "left"}
-              style={cellStyle}
-            >
-              <Skeleton
-                variant="text"
-                width={column.type === "id" ? 30 : "80%"}
-                height={24}
-                animation="wave"
-              />
-            </StyledTableCell>
-          );
-        })}
+        {selectionEnabled && (
+          <StyledTableCell align="center" style={{ minWidth: 48, width: 48 }}>
+            <Skeleton variant="circular" width={20} height={20} animation="wave" />
+          </StyledTableCell>
+        )}
+        {columns.map((column) => (
+          <StyledTableCell
+            key={`skeleton-${index}-${String(column.id)}`}
+            align={column.align ?? "left"}
+            style={getCellStyle(column)}
+          >
+            <Skeleton
+              variant="text"
+              width={column.type === "id" ? 30 : "80%"}
+              height={24}
+              animation="wave"
+            />
+          </StyledTableCell>
+        ))}
         {hasActions && (
           <ActionsCell align="center">
             <Skeleton variant="circular" width={24} height={24} animation="wave" />
@@ -353,28 +603,66 @@ export function TableCrud<T>({
     ));
   };
 
+  const handleColumnSort = (columnId: string) => {
+    if (!onSortChange) return;
+    const nextOrder: "asc" | "desc" =
+      sortField === columnId && sortOrder === "desc" ? "asc" : "desc";
+    onSortChange(columnId, nextOrder);
+  };
+
   const renderTableHeader = () => (
     <StyledTableHead>
       <StyledTableRow>
+        {selectionEnabled && (
+          <StyledHeaderCell align="center" style={{ minWidth: 48, width: 48 }}>
+            <Checkbox
+              size="small"
+              checked={headerSelection ? headerSelection.checked : allVisibleSelected}
+              indeterminate={
+                headerSelection ? headerSelection.indeterminate : someVisibleSelected
+              }
+              onChange={headerSelection ? headerSelection.onToggle : handleToggleAllVisible}
+              onClick={(event) => event.stopPropagation()}
+            />
+          </StyledHeaderCell>
+        )}
         {columns.map((column) => {
-          const width = getColumnWidth(column);
-          const maxWidth = getColumnMaxWidth(column);
-          const headerStyle: React.CSSProperties = { minWidth: width };
-          if (maxWidth !== undefined) {
-            headerStyle.maxWidth = maxWidth;
-            headerStyle.width = maxWidth;
-          }
-
+          const columnId = String(column.id);
+          const canResize = isColumnResizable(column);
+          const allowWrap = Boolean(column.headerWrap) || (resizable && column.type === "number");
           const HeaderCellComponent = column.sticky ? StickyHeaderCell : StyledHeaderCell;
+          const isSortable = Boolean(column.sortable && onSortChange);
+          const isActiveSort = sortField === columnId;
 
           return (
             <HeaderCellComponent
-              key={String(column.id)}
+              key={columnId}
               align={column.align ?? "left"}
-              style={headerStyle}
+              style={getCellStyle(column)}
               position={column.stickyPosition}
+              allowWrap={allowWrap}
+              resizable={canResize}
             >
-              {column.label}
+              {isSortable ? (
+                <SortableHeaderLabel
+                  active={isActiveSort}
+                  direction={isActiveSort && sortOrder === "asc" ? "asc" : "desc"}
+                  hideSortIcon={false}
+                  onClick={() => handleColumnSort(columnId)}
+                >
+                  {column.label}
+                </SortableHeaderLabel>
+              ) : (
+                column.label
+              )}
+              {canResize && (
+                <ColumnResizeHandle
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={`Redimensionar columna ${column.label}`}
+                  onMouseDown={(event) => handleResizeStart(event, column)}
+                />
+              )}
             </HeaderCellComponent>
           );
         })}
@@ -384,16 +672,48 @@ export function TableCrud<T>({
   );
 
   return (
-    <TableWrapper>
-      <StyledTableContainer>
-        <Table style={{ width: "100%", minWidth: 650 }}>
+    <TableWrapper fillHeight={fillHeight}>
+      <StyledTableContainer fillHeight={fillHeight}>
+        <Table
+          stickyHeader={fillHeight}
+          style={{
+            width: "100%",
+            minWidth: resolvedMinTableWidth,
+            tableLayout: resizable ? "fixed" : undefined,
+          }}
+        >
+          {resizable && (
+            <colgroup>
+              {selectionEnabled && <col style={{ width: 48 }} />}
+              {columns.map((column) => {
+                const columnId = String(column.id);
+                const width = getColumnWidth(column);
+                const isFlexColumn = flexColumnId === columnId && !flexColumnPinned;
+                return (
+                  <col
+                    key={columnId}
+                    style={
+                      isFlexColumn
+                        ? { minWidth: width }
+                        : { width, minWidth: width }
+                    }
+                  />
+                );
+              })}
+              {hasActions && <col style={{ width: 56 }} />}
+            </colgroup>
+          )}
           {renderTableHeader()}
           <TableBody>
             {loading ? (
               renderSkeletonRows()
             ) : !rows?.length ? (
               <StyledTableRow>
-                <StyledTableCell colSpan={columns.length + (hasActions ? 1 : 0)}>
+                <StyledTableCell
+                  colSpan={
+                    columns.length + (hasActions ? 1 : 0) + (selectionEnabled ? 1 : 0)
+                  }
+                >
                   <EmptyStateContainer>
                     <Typography variant="body2" color="text.secondary">
                       {emptyMessage}
@@ -402,31 +722,53 @@ export function TableCrud<T>({
                 </StyledTableCell>
               </StyledTableRow>
             ) : (
-              rows?.map((row) => (
+              rows?.map((row) => {
+                const actionsDisabled = !rowHasVisibleActions(visibleActions, row);
+                return (
                 <StyledTableRow
                   key={String(row[rowKey])}
                   onClick={() => onRowClick?.(row)}
                   sx={onRowClick ? { cursor: "pointer" } : undefined}
                 >
+                  {selectionEnabled && (
+                    <StyledTableCell
+                      align="center"
+                      style={{ minWidth: 48, width: 48 }}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <Checkbox
+                        size="small"
+                        checked={selectedRowKeys.has(getRowKeyValue(row))}
+                        onChange={() => handleToggleRow(row)}
+                      />
+                    </StyledTableCell>
+                  )}
                   {columns.map((column) => {
                     const value = getValue(row, column.id);
                     return renderCell(value, column, row);
                   })}
                   {hasActions && (
                     <ActionsCell align="center" onClick={(e) => e.stopPropagation()}>
-                      <ActionsButton onClick={(e) => handleOpenMenu(e, row)}>
+                      <ActionsButton
+                        disabled={actionsDisabled}
+                        onClick={(e) => {
+                          if (actionsDisabled) return;
+                          handleOpenMenu(e, row);
+                        }}
+                      >
                         <MoreVertIcon />
                       </ActionsButton>
                     </ActionsCell>
                   )}
                 </StyledTableRow>
-              ))
+                );
+              })
             )}
           </TableBody>
         </Table>
       </StyledTableContainer>
 
-      {total > 0 && (
+      {!hidePagination && total > 0 && (
         <StyledTablePagination
           slots={{ root: "div" }}
           rowsPerPageOptions={rowsPerPageOptions}

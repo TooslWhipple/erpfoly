@@ -3,41 +3,55 @@ import { Button, IconButton, Menu, MenuItem, Stack } from "@mui/material";
 import { MoreVertical } from "lucide-react";
 import { StatusChip } from "@/components";
 import type { StatusChipVariant } from "@/components/StatusChip";
-import type { ClientPurchaseStatus } from "@/types/clientPurchase.types";
-import { CancelPurchaseModal } from "./CancelPurchaseModal";
+import type {
+  ClientPurchaseCancellationState,
+  ClientPurchaseStatus,
+} from "@/types/clientPurchase.types";
+import { usePermissions } from "@/hooks/usePermissions";
+import { CUSTOMERS_UPDATE } from "@/lib/permissions";
+import { SaleCancellationModal } from "@/components/SaleCancellationModal";
 import { DeliverPurchaseModal } from "./DeliverPurchaseModal";
 
 const STATUS_LABELS: Record<ClientPurchaseStatus, string> = {
   AL_CORRIENTE: "Al corriente",
   ENTREGA_PROGRAMADA: "Entrega programada",
   ENTREGA_PENDIENTE: "Entrega pendiente",
+  CANCELADA: "Cancelada",
 };
 
 const STATUS_VARIANTS: Record<ClientPurchaseStatus, StatusChipVariant> = {
   AL_CORRIENTE: "success",
   ENTREGA_PROGRAMADA: "info",
   ENTREGA_PENDIENTE: "infoAlt",
+  CANCELADA: "error",
 };
 
 export interface PurchaseDetailActionsProps {
   status: ClientPurchaseStatus;
-  purchaseId: string;
+  saleId: number;
+  cancellationState: ClientPurchaseCancellationState;
   productName: string;
   productSku: string;
   productImageUrl?: string | null;
+  onSuccess?: () => void;
 }
 
 export function PurchaseDetailActions({
   status,
-  purchaseId,
+  saleId,
+  cancellationState,
   productName,
   productSku,
   productImageUrl,
+  onSuccess,
 }: PurchaseDetailActionsProps) {
+  const { hasPermission } = usePermissions();
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [deliverModalOpen, setDeliverModalOpen] = useState(false);
   const isDeliveryPending = status === "ENTREGA_PENDIENTE";
+  const alreadyCancelled = status === "CANCELADA";
+  const canShowCancelMenu = hasPermission(CUSTOMERS_UPDATE);
 
   const handleOpenMenu = (event: React.MouseEvent<HTMLElement>) => {
     setMenuAnchor(event.currentTarget);
@@ -71,6 +85,9 @@ export function PurchaseDetailActions({
         variant={STATUS_VARIANTS[status]}
         size="small"
       />
+      {cancellationState === "PARTIAL" ? (
+        <StatusChip label="Cancelación parcial" variant="warning" size="small" />
+      ) : null}
 
       {isDeliveryPending && false ? (
         <>
@@ -79,7 +96,7 @@ export function PurchaseDetailActions({
           </Button>
           <DeliverPurchaseModal
             open={deliverModalOpen}
-            purchaseId={purchaseId}
+            purchaseId={String(saleId)}
             productName={productName}
             productSku={productSku}
             productImageUrl={productImageUrl}
@@ -87,30 +104,41 @@ export function PurchaseDetailActions({
           />
         </>
       ) : (
-        <>
-          <IconButton
-            aria-label="Opciones de la compra"
-            onClick={handleOpenMenu}
-            size="small"
-          >
-            <MoreVertical size={18} />
-          </IconButton>
-          <Menu
-            anchorEl={menuAnchor}
-            open={Boolean(menuAnchor)}
-            onClose={handleCloseMenu}
-            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            transformOrigin={{ vertical: "top", horizontal: "right" }}
-          >
-            <MenuItem onClick={handleOpenCancelModal}>Cancelar venta</MenuItem>
-          </Menu>
+        canShowCancelMenu && (
+          <>
+            <IconButton
+              aria-label="Opciones de la compra"
+              onClick={handleOpenMenu}
+              size="small"
+            >
+              <MoreVertical size={18} />
+            </IconButton>
+            <Menu
+              anchorEl={menuAnchor}
+              open={Boolean(menuAnchor)}
+              onClose={handleCloseMenu}
+              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+              transformOrigin={{ vertical: "top", horizontal: "right" }}
+            >
+              <MenuItem
+                disabled={alreadyCancelled}
+                onClick={handleOpenCancelModal}
+                sx={{ color: alreadyCancelled ? undefined : "error.main" }}
+              >
+                Cancelar artículos
+              </MenuItem>
+            </Menu>
 
-          <CancelPurchaseModal
-            open={cancelModalOpen}
-            purchaseId={purchaseId}
-            onClose={handleCloseCancelModal}
-          />
-        </>
+            {cancelModalOpen ? (
+              <SaleCancellationModal
+                open
+                saleId={saleId}
+                onClose={handleCloseCancelModal}
+                onSuccess={() => onSuccess?.()}
+              />
+            ) : null}
+          </>
+        )
       )}
     </Stack>
   );

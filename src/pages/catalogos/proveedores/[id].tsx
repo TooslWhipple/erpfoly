@@ -95,6 +95,7 @@ export default function SupplierDashboardPage() {
     breadcrumbItems,
     handleTabChange,
     handleEdit,
+    refetchDashboard,
   } = useSupplierDashboard();
   const tableRows = useMemo(() => {
     if (!dashboard || activeTab !== "account_statements") return [];
@@ -182,15 +183,19 @@ export default function SupplierDashboardPage() {
                 <SupplierChargesTab
                   supplierId={validId}
                   supplierName={dashboard?.supplierName ?? ""}
-                  accountStatements={dashboard?.accountStatements ?? []}
+                  chargePeriods={dashboard?.chargePeriods ?? []}
                   contentLoading={showContentSkeleton}
+                  onBalanceChanged={refetchDashboard}
                 />
               )}
 
               {activeTab === "payments" && validId != null && (
                 <SupplierPaymentsTab
                   supplierId={validId}
+                  supplierName={dashboard?.supplierName ?? ""}
+                  accountStatements={dashboard?.accountStatements ?? []}
                   contentLoading={showContentSkeleton}
+                  onBalanceChanged={refetchDashboard}
                 />
               )}
 
@@ -198,8 +203,9 @@ export default function SupplierDashboardPage() {
                 <SupplierDamagedGoodsTab
                   supplierId={validId}
                   supplierName={dashboard?.supplierName ?? ""}
-                  accountStatements={dashboard?.accountStatements ?? []}
+                  chargePeriods={dashboard?.chargePeriods ?? []}
                   contentLoading={showContentSkeleton}
+                  onBalanceChanged={refetchDashboard}
                 />
               )}
             </Stack>

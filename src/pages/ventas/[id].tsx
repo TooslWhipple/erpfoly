@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import {
   Alert,
@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   Divider,
   IconButton,
   MenuItem,
@@ -17,13 +16,14 @@ import {
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import {
+  AlertCircle,
   Archive,
-  AlertTriangle,
   Calendar,
   CheckCircle,
   Clock,
   FileCode,
   FileText,
+  RefreshCw,
   Store,
   Truck,
   X,
@@ -37,30 +37,54 @@ import {
   DetailHeader,
   DetailPageShell,
   InvoiceActionsGrid,
+  invoiceDownloadButtonSx,
+  SaleSuccessAlert,
 } from "@/styles/ventas/detalle.styles";
 import dayjs from "@/lib/dayjs";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getSaleDetail,
   setDeliveryDate,
+  saveOrderDeliveryAddress,
+  updateClientPrimaryAddress,
   removeDeliveryDate,
   registerLayawayPayment,
-  completeLayaway,
-  cancelLayaway,
-  downloadSaleInvoiceFile,
+  downloadSpecificInvoiceFile,
+  retryInvoiceBilling,
+  getLayawayBalance,
   printSaleInvoicePdfOnly,
   getInvoicingConfig,
 } from "@/services/ventas.service";
 import { getPaymentTerminalsCatalog } from "@/services/payment-terminals.service";
 import { getSessionSummary } from "@/services/cash-register.service";
+import { unwrapOrThrow } from "@/lib/axios";
 import { googleMapsBrowserApiKey } from "@/config/maps";
-import { ConfirmModal } from "@/components/ConfirmModal";
+import { SaleCancellationModal } from "@/components/SaleCancellationModal";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { useInvoicingConfigStore } from "@/store/useInvoicingConfigStore";
 import { DeliveryAddressModal } from "@/components/DeliveryAddressModal";
+import type { DeliveryAddressDraft } from "@/components/DeliveryAddressModal";
 import { StaticLocationMap } from "@/components/StaticLocationMap";
 import { DeliveryDatePicker } from "@/components/DeliveryDatePicker";
-import { SaleBuilder } from "@/components/SaleBuilder";
+import { SaleBuilder, BackorderChip } from "@/components/SaleBuilder";
+import { SaleHandoverPanel } from "@/components/SaleHandoverPanel";
+import {
+  printSaleTicket,
+  sendSaleTicketWhatsApp,
+} from "@/services/sale-handover.service";
+import { formatCreditInstallmentPlan } from "@/utils/creditInstallmentPlan";
+import { isCashRegisterReturnQuery } from "@/lib/cashRegisterRoutes";
+import { usePermissions } from "@/hooks/usePermissions";
+import { CASH_REGISTERS_READ } from "@/lib/permissions";
+import {
+  CASH_REGISTER_SESSION_SUMMARY_KEY,
+  invalidateCashRegisterQueries,
+} from "@/lib/cashRegisterQueries";
+
+/** Un apartado abierto (activo o vencido sin liquidar) sigue recibiendo abonos. */
+function isOpenLayawayStatus(status: string): boolean {
+  return status === "ACTIVE" || status === "EXPIRED";
+}
 
 function layawayStatusMeta(status: string): {
   label: string;
@@ -104,6 +128,37 @@ function formatCurrency(value: number) {
   }).format(value);
 }
 
+function invoiceTypeLabel(type: string) {
+  switch (type) {
+    case "VENTA":
+      return "Factura de Ingreso (Venta)";
+    case "ABONO":
+      return "Complemento de Pago";
+    case "DESCUENTO":
+      return "Nota de Crédito";
+    default:
+      return type;
+  }
+}
+
+function invoiceStatusMeta(status: string): {
+  label: string;
+  variant: StatusChipVariant;
+} {
+  switch (status) {
+    case "GENERATED":
+      return { label: "Timbrada", variant: "success" };
+    case "PENDING":
+      return { label: "Pendiente de timbrar", variant: "warning" };
+    case "FAILED":
+      return { label: "Error al timbrar", variant: "error" };
+    case "CANCELLED":
+      return { label: "Cancelada", variant: "disabled" };
+    default:
+      return { label: status, variant: "default" };
+  }
+}
+
 export default function VentaDetalle() {
   const theme = useTheme();
   const router = useRouter();
@@ -112,11 +167,16 @@ export default function VentaDetalle() {
   const isNew = nuevo === "1";
 
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
-  const [addressModalOpen, setAddressModalOpen] = useState(false);
-  const [downloadingType, setDownloadingType] = useState<"xml" | "pdf" | "zip" | null>(null);
+  const [addressModal, setAddressModal] = useState<null | "origin" | "order">(
+    null,
+  );
+  const [downloadingType, setDownloadingType] = useState<string | null>(null);
+  const [retryingInvoiceId, setRetryingInvoiceId] = useState<number | null>(null);
 
   const queryClient = useQueryClient();
   const snackbar = useSnackbarStore();
+  const { hasPermission } = usePermissions();
+  const canAccessCashRegisters = hasPermission(CASH_REGISTERS_READ);
 
   const { data: invoicingConfig } = useQuery({
     queryKey: ["invoicingConfig"],
@@ -125,11 +185,15 @@ export default function VentaDetalle() {
 
   const isFacturacionConfirmacionEncendida = invoicingConfig?.facturacionConfirmacionVentaEnabled ?? true;
 
-  const handleDownloadInvoice = async (type: "xml" | "pdf" | "zip") => {
-    if (!saleId) return;
-    setDownloadingType(type);
+  const handleDownloadSpecificInvoice = async (
+    invoiceId: number,
+    type: "xml" | "pdf" | "zip",
+    filenameFallback?: string,
+  ) => {
+    const key = `${invoiceId}-${type}`;
+    setDownloadingType(key);
     try {
-      await downloadSaleInvoiceFile(saleId, type);
+      await downloadSpecificInvoiceFile(invoiceId, type, filenameFallback);
       snackbar.showSuccess(`Archivo ${type.toUpperCase()} descargado con éxito`);
     } catch (err: any) {
       const msg =
@@ -141,6 +205,23 @@ export default function VentaDetalle() {
     }
   };
 
+  const handleRetryInvoice = async (invoiceId: number) => {
+    setRetryingInvoiceId(invoiceId);
+    try {
+      const res = await retryInvoiceBilling(invoiceId);
+      if (res.error) throw new Error(res.error.message);
+      snackbar.showSuccess("Factura timbrada con éxito");
+      queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
+    } catch (err: any) {
+      snackbar.showError(err?.message || "Error al reintentar el timbrado");
+      queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
+    } finally {
+      setRetryingInvoiceId(null);
+    }
+  };
+
+  const fromCajas = isCashRegisterReturnQuery(router.query);
+
   const { data: sale, isLoading, isError } = useQuery({
     queryKey: ["venta-detail", saleId],
     enabled: saleId !== null && !isNaN(saleId!),
@@ -149,20 +230,66 @@ export default function VentaDetalle() {
       if (res.error) throw new Error(res.error.message);
       return res.data!;
     },
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const hasPendingInvoice = data?.invoices?.some(
+        (inv) => inv.status === "PENDING",
+      );
+      return hasPendingInvoice ? 4000 : false;
+    },
   });
 
   const [autoPrinted, setAutoPrinted] = useState(false);
 
+  const showWarning = snackbar.showWarning;
+  const printTicketOrWarn = useCallback(
+    async (targetSaleId: number) => {
+      try {
+        await printSaleTicket(targetSaleId);
+      } catch (err) {
+        console.warn("No se pudo imprimir el ticket de la venta:", err);
+        showWarning(
+          "No se pudo imprimir el ticket de la venta. Usa «Reimprimir ticket» en el detalle.",
+        );
+      }
+    },
+    [showWarning],
+  );
+
   useEffect(() => {
     if (isNew && saleId && sale && !autoPrinted) {
       setAutoPrinted(true);
-      if (isFacturacionConfirmacionEncendida) {
-        printSaleInvoicePdfOnly(saleId).catch((err) => {
-          console.warn("No se pudo desplegar la impresión de la factura en automático:", err);
-        });
-      }
+      void (async () => {
+        const hasGeneratedVentaInvoice = sale.invoices?.some(
+          (inv) => inv.invoiceType === "VENTA" && inv.status === "GENERATED",
+        );
+        if (isFacturacionConfirmacionEncendida && hasGeneratedVentaInvoice) {
+          try {
+            await printSaleInvoicePdfOnly(saleId);
+          } catch (err) {
+            console.warn("No se pudo desplegar la impresión de la factura en automático:", err);
+          }
+        }
+        // Ticket con QR para recoger en sucursal; en orden con la factura.
+        if (sale.status !== "DRAFT" && sale.status !== "CANCELLED") {
+          await printTicketOrWarn(saleId);
+          // FOLY-259: comprobante por WhatsApp (contado y crédito).
+          const sent = await sendSaleTicketWhatsApp(saleId);
+          if (sent.status === "SENT") snackbar.showSuccess(sent.message);
+          else showWarning(sent.message);
+        }
+      })();
     }
-  }, [isNew, saleId, sale, autoPrinted, isFacturacionConfirmacionEncendida]);
+  }, [
+    isNew,
+    saleId,
+    sale,
+    autoPrinted,
+    isFacturacionConfirmacionEncendida,
+    printTicketOrWarn,
+    showWarning,
+    snackbar,
+  ]);
 
   const setDateMutation = useMutation({
     mutationFn: (payload: {
@@ -235,19 +362,52 @@ export default function VentaDetalle() {
     },
   });
 
-  const updateAddressMutation = useMutation({
-    mutationFn: (address: { id: number }) =>
-      setDeliveryDate(saleId!, {
-        delivery_type: "ADDRESS",
-        address_id: address.id,
-        // Solo se está cambiando la dirección; se conserva la fecha ya
-        // comprometida, o se propone mañana si aún no había ninguna.
-        delivery_date: sale?.deliveryDate ?? dayjs().add(1, "day").format("YYYY-MM-DD"),
-      }),
+  const updateOriginMutation = useMutation({
+    mutationFn: async (draft: DeliveryAddressDraft) => {
+      if (!sale?.client) {
+        throw new Error("La venta no tiene un cliente para actualizar el domicilio");
+      }
+      const saved = await updateClientPrimaryAddress(sale.client.id, draft);
+      const usesOrigin =
+        sale.deliveryAddressId == null ||
+        sale.deliveryAddressId === sale.client.primaryAddress?.id;
+      if (usesOrigin && saleId != null) {
+        await setDeliveryDate(saleId, {
+          delivery_type: "ADDRESS",
+          address_id: saved.addressId,
+          ...(sale.deliveryDate ? { delivery_date: sale.deliveryDate } : {}),
+        });
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
+      snackbar.showSuccess("Domicilio del cliente actualizado");
+      setAddressModal(null);
+    },
+    onError: () => {
+      // Interceptor in lib/axios already showed the error snackbar.
+    },
+  });
+
+  const updateOrderAddressMutation = useMutation({
+    mutationFn: (draft: DeliveryAddressDraft) => {
+      const orderAddressId =
+        sale?.deliveryAddressId != null &&
+          sale.deliveryAddressId !== sale?.client?.primaryAddress?.id
+          ? sale.deliveryAddressId
+          : undefined;
+      return saveOrderDeliveryAddress(
+        {
+          ...draft,
+          ...(orderAddressId != null ? { addressId: orderAddressId } : {}),
+        },
+        saleId!,
+      );
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
       snackbar.showSuccess("Dirección de entrega actualizada");
-      setAddressModalOpen(false);
+      setAddressModal(null);
     },
     onError: () => {
       // Interceptor in lib/axios already showed the error snackbar.
@@ -260,15 +420,17 @@ export default function VentaDetalle() {
   const [cancelLayawayModalOpen, setCancelLayawayModalOpen] = useState(false);
 
   const isLayawayCardPayment = layawayMethod === "CARD";
+  const needsCashierSession =
+    fromCajas || Boolean(sale?.layaway && isOpenLayawayStatus(sale.layaway.status));
 
-  // La sucursal desde la que se está cobrando el abono (caja activa del
-  // cajero), no la sucursal original del apartado — pueden diferir.
   const activeSessionQuery = useQuery({
-    queryKey: ["cash-register-session-summary"],
+    queryKey: CASH_REGISTER_SESSION_SUMMARY_KEY,
     queryFn: () => getSessionSummary(),
-    enabled: isLayawayCardPayment,
+    enabled: needsCashierSession,
+    retry: false,
     staleTime: 60_000,
   });
+  const hasOpenCashierSession = activeSessionQuery.data?.status === "OPEN";
   const activeBranchId = activeSessionQuery.data?.branch_id ?? null;
 
   const layawayTerminalsQuery = useQuery({
@@ -277,6 +439,14 @@ export default function VentaDetalle() {
     enabled: isLayawayCardPayment && activeBranchId != null,
     staleTime: 60_000,
   });
+
+  const layawayBalanceQuery = useQuery({
+    queryKey: ["layaway-balance", sale?.layaway?.id],
+    queryFn: async () => unwrapOrThrow(await getLayawayBalance(sale!.layaway!.id)),
+    enabled: sale?.layaway != null,
+    staleTime: 0,
+  });
+  const layawayBalance = layawayBalanceQuery.data;
 
   const registerLayawayPaymentMutation = useMutation({
     mutationFn: async (payload: {
@@ -289,47 +459,36 @@ export default function VentaDetalle() {
       if (res.error) throw new Error(res.error.message);
       return res.data;
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
-      snackbar.showSuccess("Abono registrado");
+      queryClient.invalidateQueries({ queryKey: ["layaway-balance"] });
+      if (isCashRegisterReturnQuery(router.query)) {
+        invalidateCashRegisterQueries(queryClient);
+      }
+      const completed =
+        (data as { layaway_status?: string } | undefined)?.layaway_status ===
+        "COMPLETED";
+      snackbar.showSuccess(
+        completed ? "Abono registrado. Apartado liquidado" : "Abono registrado",
+      );
       setLayawayAmount("");
+      if (completed && saleId) void printTicketOrWarn(saleId);
     },
     onError: (err: Error) => snackbar.showError(err.message),
   });
 
-  const completeLayawayMutation = useMutation({
-    mutationFn: async () => {
-      if (!sale?.layaway) throw new Error("Este apartado no existe");
-      const res = await completeLayaway(sale.layaway.id);
-      if (res.error) throw new Error(res.error.message);
-      return res.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
-      snackbar.showSuccess("Apartado completado");
-    },
-    onError: (err: Error) => snackbar.showError(err.message),
-  });
-
-  const cancelLayawayMutation = useMutation({
-    mutationFn: async () => {
-      if (!sale?.layaway) throw new Error("Este apartado no existe");
-      const res = await cancelLayaway(sale.layaway.id);
-      if (res.error) throw new Error(res.error.message);
-      return res.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
-      snackbar.showSuccess("Apartado cancelado");
-      setCancelLayawayModalOpen(false);
-    },
-    onError: (err: Error) => snackbar.showError(err.message),
-  });
-
-  const primaryCoords = useMemo(() => {
-    if (!sale?.client?.primaryAddress) return null;
-    const { latitude, longitude } = sale.client.primaryAddress;
-    if (!latitude || !longitude) return null;
+  const deliveryAddressCoords = useMemo(() => {
+    if (sale?.deliveryType !== "ADDRESS") return null;
+    const hasPersistedDeliveryCoords =
+      sale.deliveryAddressLatitude != null &&
+      sale.deliveryAddressLongitude != null;
+    const latitude = hasPersistedDeliveryCoords
+      ? sale.deliveryAddressLatitude
+      : sale.client?.primaryAddress?.latitude;
+    const longitude = hasPersistedDeliveryCoords
+      ? sale.deliveryAddressLongitude
+      : sale.client?.primaryAddress?.longitude;
+    if (latitude == null || longitude == null) return null;
     const lat = Number(latitude);
     const lng = Number(longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -338,11 +497,11 @@ export default function VentaDetalle() {
 
   if (isLoading) {
     return (
-      <DetailPageShell sx={{ p: 3 }}>
-        <Stack direction="row" spacing={2} mb={3}>
+      <DetailPageShell>
+        <DetailHeader>
           <Skeleton variant="circular" width={32} height={32} />
           <Skeleton variant="text" width={220} height={36} />
-        </Stack>
+        </DetailHeader>
         <DetailGrid>
           <Skeleton variant="rounded" height={200} />
           <Skeleton variant="rounded" height={300} />
@@ -353,32 +512,52 @@ export default function VentaDetalle() {
 
   if (isError || !sale) {
     return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="error">No se pudo cargar la venta.</Alert>
-      </Box>
+      <DetailPageShell>
+        <DetailHeader>
+          <InlineMobileMenuButton />
+          <Typography variant="h6" fontWeight={700}>
+            Detalle de la venta
+          </Typography>
+        </DetailHeader>
+        <DetailGrid>
+          <Alert severity="error">No se pudo cargar la venta.</Alert>
+        </DetailGrid>
+      </DetailPageShell>
     );
   }
 
-  // Venta ya registrada por el vendedor (contado/crédito) o apartado activo
-  // aún en cobro: el cajero la completa en SaleBuilder modo cajero (carrito
-  // bloqueado, solo la sección de cobro es interactiva) en vez de la vista
-  // de solo-detalle de abajo.
-  const isPendingCashierWork =
-    sale.status === "PENDING_CASHIER" ||
-    (sale.status === "PENDING_PAYMENT" && sale.layaway != null);
+  const isPendingCashierWork = sale.status === "PENDING_CASHIER";
+  const canCollectFromCaja =
+    fromCajas && hasOpenCashierSession && isPendingCashierWork;
 
-  if (isPendingCashierWork) {
+  if (fromCajas && isPendingCashierWork && activeSessionQuery.isLoading) {
+    return (
+      <DetailPageShell>
+        <DetailHeader>
+          <Skeleton variant="circular" width={32} height={32} />
+          <Skeleton variant="text" width={220} height={36} />
+        </DetailHeader>
+        <DetailGrid>
+          <Skeleton variant="rounded" height={200} />
+        </DetailGrid>
+      </DetailPageShell>
+    );
+  }
+
+  if (canCollectFromCaja) {
     return (
       <SaleBuilder
         resumeSaleId={saleId}
-        onExit={() => void router.push("/ventas")}
+        onExit={() => void router.push("/cajas")}
         mode="cajero"
       />
     );
   }
 
+  // Adeudo (capital + mora) del endpoint /balance; sin él, solo el capital.
   const layawayRemaining = sale.layaway
-    ? Math.max(0, sale.layaway.totalAmount - sale.layaway.paidAmount)
+    ? (layawayBalance?.totalDue ??
+      Math.max(0, sale.layaway.totalAmount - sale.layaway.paidAmount))
     : 0;
   const layawayAmountNum =
     parseFloat(layawayAmount.replace(/[^0-9.]/g, "")) || 0;
@@ -386,28 +565,31 @@ export default function VentaDetalle() {
     layawayMethod === "CASH"
       ? Math.max(0, layawayAmountNum - layawayRemaining)
       : 0;
-  const isPendingLayaway = sale.layaway?.status === "ACTIVE";
+  const isPendingLayaway =
+    sale.layaway != null && isOpenLayawayStatus(sale.layaway.status);
+  // Programar entrega solo con el apartado liquidado (lo valida también el servidor).
+  const layawaySettled = layawayBalance?.isSettled ?? sale.layaway?.status === "COMPLETED";
   const isSaleCancelled = sale.status === "CANCELLED";
   const isDraftSale = sale.status === "DRAFT";
+  const creditInstallmentPlan = sale.credit
+    ? formatCreditInstallmentPlan(
+      sale.credit.installments ?? [],
+      formatCurrency,
+    )
+    : null;
 
   return (
-    <DetailPageShell sx={{ p: { xs: 2, md: 3 } }}>
+    <DetailPageShell>
       <DetailHeader>
         <InlineMobileMenuButton />
         <IconButton
-          size="medium"
-          onClick={() => router.push("/ventas")}
-          aria-label="Volver a ventas"
-          sx={{
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: 1.5,
-            bgcolor: "background.paper",
-          }}
+          size="small"
+          onClick={() => router.push(fromCajas ? "/cajas" : "/ventas")}
+          aria-label={fromCajas ? "Volver a cajas" : "Volver a ventas"}
         >
           <X size={18} />
         </IconButton>
-        <Typography variant="h5" fontWeight={700}>
+        <Typography variant="h6" fontWeight={700} noWrap sx={{ minWidth: 0 }}>
           Detalle de la venta
         </Typography>
         {isSaleCancelled && (
@@ -415,27 +597,40 @@ export default function VentaDetalle() {
         )}
       </DetailHeader>
 
-      <Divider sx={{ mb: 3, borderColor: "divider" }} />
-
       <DetailGrid>
         <Box>
-          {isNew && (
+          {isPendingCashierWork && !fromCajas && (
             <Alert
-              icon={<CheckCircle size={18} color={theme.palette.success.main} />}
+              severity="info"
+              sx={{ mb: 2 }}
+              action={
+                canAccessCashRegisters ? (
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => void router.push("/cajas")}
+                  >
+                    Ir a caja
+                  </Button>
+                ) : undefined
+              }
+            >
+              Esta venta está pendiente de cobro en caja.
+            </Alert>
+          )}
+          {fromCajas && isPendingCashierWork && !hasOpenCashierSession && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              Abre tu caja para procesar el cobro de esta venta.
+            </Alert>
+          )}
+          {isNew && (
+            <SaleSuccessAlert
               severity="success"
-              sx={{
-                mb: 3,
-                fontWeight: 500,
-                bgcolor: "success.light",
-                borderRadius: 2,
-                py: 1,
-                px: 1.5,
-                color: "text.primary",
-                "& .MuiAlert-icon": { color: "success.main", mr: 1 },
-              }}
+              variant="outlined"
+              icon={<CheckCircle size={18} aria-hidden />}
             >
               Venta registrada con éxito
-            </Alert>
+            </SaleSuccessAlert>
           )}
           <Card
             elevation={0}
@@ -540,14 +735,20 @@ export default function VentaDetalle() {
                   </Box>
                   <Box>
                     <Typography variant="body1" fontWeight={600}>
-                      {sale.deliveryType === 'BRANCH' ? 'Entrega en sucursal' : 'Entrega a domicilio'}
+                      {sale.deliveryType === 'BRANCH'
+                        ? 'Entrega en sucursal'
+                        : sale.deliveryType === 'ADDRESS'
+                          ? 'Entrega a domicilio'
+                          : 'Entrega'}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
                       {sale.deliveryType === 'BRANCH'
                         ? sale.deliveryBranchName ?? 'Sucursal no especificada'
-                        : sale.deliveryAddressFormatted ??
-                        sale.client?.primaryAddress?.formatted ??
-                        'Dirección del cliente'}
+                        : sale.deliveryType === 'ADDRESS'
+                          ? sale.deliveryAddressFormatted ??
+                          sale.client?.primaryAddress?.formatted ??
+                          'Dirección no especificada'
+                          : 'Tipo de entrega no definido'}
                     </Typography>
                     {sale.estimatedDeliveryDate && sale.deliveryStatus !== 'DELIVERED' && (
                       <Typography variant="body2" color="text.secondary">
@@ -556,6 +757,18 @@ export default function VentaDetalle() {
                     )}
                   </Box>
                 </Stack>
+              )}
+
+              {sale.deliveryType === "BRANCH" && !isDraftSale && (
+                <SaleHandoverPanel
+                  saleId={sale.id}
+                  handoverStatus={sale.handoverStatus ?? "PENDING"}
+                  pickupReceiver={sale.pickupReceiver}
+                  isCancelled={isSaleCancelled}
+                  onReceiverSaved={() =>
+                    queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] })
+                  }
+                />
               )}
 
               <Stack spacing={1.5}>
@@ -619,17 +832,14 @@ export default function VentaDetalle() {
                           Cantidad: {item.quantity}
                         </Typography>
                         {item.backorderedQuantity > 0 && (
-                          <Chip
-                            icon={<AlertTriangle size={12} />}
-                            label={`${item.backorderedQuantity} de ${item.quantity} en backorder`}
-                            size="small"
-                            color="warning"
-                            variant="outlined"
-                            sx={{ mt: 0.5, height: 22, fontSize: "0.6875rem" }}
+                          <BackorderChip
+                            backorderedQuantity={item.backorderedQuantity}
+                            quantity={item.quantity}
+                            sx={{ mt: 0.5 }}
                           />
                         )}
                       </Box>
-                      {!isPendingLayaway && !isSaleCancelled && (
+                      {(!sale.layaway || layawaySettled) && !isSaleCancelled && (
                         <Box
                           sx={{ flexShrink: 0 }}
                           onClick={() => setDeliveryModalOpen(true)}
@@ -639,11 +849,11 @@ export default function VentaDetalle() {
                               border: "1px solid",
                               borderColor: "primary.main",
                               borderRadius: 1.5,
-                              px: 1.5,
-                              py: 0.75,
+                              px: 2,
+                              py: 1,
                               display: "flex",
                               alignItems: "center",
-                              gap: 1,
+                              gap: 1.25,
                               cursor: "pointer",
                               color: "primary.main",
                               fontWeight: 500,
@@ -676,56 +886,220 @@ export default function VentaDetalle() {
               sx={{
                 borderRadius: 2,
                 bgcolor: "background.paper",
-                border: "1px solid", borderColor: "divider",
+                border: "1px solid",
+                borderColor: "divider",
                 mb: 2,
               }}
             >
               <CardContent sx={{ p: 2 }}>
-                <Typography variant="subtitle2" fontWeight={700} mb={1}>
+                <Typography variant="subtitle2" fontWeight={700} mb={0.5}>
                   Facturación (CFDI)
                 </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" mb={2}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                  mb={2}
+                >
                   Descarga de archivos fiscales almacenados en el sistema
                 </Typography>
 
-                <InvoiceActionsGrid>
-                  <Button
-                    fullWidth
-                    variant="option"
-                    color="inherit"
-                    size="small"
-                    startIcon={<FileCode size={15} />}
-                    disabled={downloadingType === "xml"}
-                    onClick={() => handleDownloadInvoice("xml")}
-                    sx={{ minHeight: 44 }}
-                  >
-                    XML
-                  </Button>
-                  <Button
-                    fullWidth
-                    variant="outlined"
-                    color="error"
-                    size="small"
-                    startIcon={<FileText size={15} />}
-                    disabled={downloadingType === "pdf"}
-                    onClick={() => handleDownloadInvoice("pdf")}
-                    sx={{ minHeight: 44 }}
-                  >
-                    PDF
-                  </Button>
-                  <Button
-                    fullWidth
-                    variant="contained"
-                    color="primary"
-                    size="small"
-                    startIcon={<Archive size={15} />}
-                    disabled={downloadingType === "zip"}
-                    onClick={() => handleDownloadInvoice("zip")}
-                    sx={{ minHeight: 44 }}
-                  >
-                    ZIP
-                  </Button>
-                </InvoiceActionsGrid>
+                {!sale.invoices || sale.invoices.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    No hay facturas generadas para esta venta.
+                  </Typography>
+                ) : (
+                  <Stack spacing={2} divider={<Divider />}>
+                    {sale.invoices.map((invoice) => {
+                      const statusMeta = invoiceStatusMeta(invoice.status);
+                      const typeText = invoiceTypeLabel(invoice.invoiceType);
+                      const folioDisplay =
+                        invoice.serie || invoice.documento
+                          ? `${invoice.serie ?? ""}${invoice.serie && invoice.documento ? "-" : ""}${invoice.documento ?? ""}`
+                          : `#${invoice.id}`;
+                      const fallbackFilename =
+                        invoice.uuid || String(invoice.id);
+
+                      return (
+                        <Box key={invoice.id}>
+                          <Stack
+                            direction="row"
+                            justifyContent="space-between"
+                            alignItems="flex-start"
+                            spacing={1}
+                            mb={1}
+                          >
+                            <Box sx={{ minWidth: 0 }}>
+                              <Typography variant="body2" fontWeight={600}>
+                                {typeText} ({folioDisplay})
+                              </Typography>
+                              {invoice.amount != null && (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  display="block"
+                                >
+                                  Monto: {formatCurrency(invoice.amount)}
+                                </Typography>
+                              )}
+                              {invoice.uuid && (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  display="block"
+                                  sx={{ wordBreak: "break-all" }}
+                                >
+                                  UUID: {invoice.uuid}
+                                </Typography>
+                              )}
+                            </Box>
+                            <StatusChip
+                              label={statusMeta.label}
+                              size="small"
+                              variant={statusMeta.variant}
+                            />
+                          </Stack>
+
+                          {invoice.status === "GENERATED" ? (
+                            <InvoiceActionsGrid>
+                              <Button
+                                fullWidth
+                                variant="option"
+                                color="inherit"
+                                size="small"
+                                startIcon={<FileCode size={15} />}
+                                disabled={
+                                  downloadingType === `${invoice.id}-xml`
+                                }
+                                onClick={() =>
+                                  handleDownloadSpecificInvoice(
+                                    invoice.id,
+                                    "xml",
+                                    fallbackFilename,
+                                  )
+                                }
+                                sx={invoiceDownloadButtonSx}
+                              >
+                                XML
+                              </Button>
+                              <Button
+                                fullWidth
+                                variant="outlined"
+                                color="error"
+                                size="small"
+                                startIcon={<FileText size={15} />}
+                                disabled={
+                                  downloadingType === `${invoice.id}-pdf`
+                                }
+                                onClick={() =>
+                                  handleDownloadSpecificInvoice(
+                                    invoice.id,
+                                    "pdf",
+                                    fallbackFilename,
+                                  )
+                                }
+                                sx={invoiceDownloadButtonSx}
+                              >
+                                PDF
+                              </Button>
+                              <Button
+                                fullWidth
+                                variant="contained"
+                                color="primary"
+                                size="small"
+                                startIcon={<Archive size={15} />}
+                                disabled={
+                                  downloadingType === `${invoice.id}-zip`
+                                }
+                                onClick={() =>
+                                  handleDownloadSpecificInvoice(
+                                    invoice.id,
+                                    "zip",
+                                    fallbackFilename,
+                                  )
+                                }
+                                sx={invoiceDownloadButtonSx}
+                              >
+                                ZIP
+                              </Button>
+                            </InvoiceActionsGrid>
+                          ) : (
+                            <Stack spacing={1.25} mt={1}>
+                              {(invoice.status === "FAILED" ||
+                                Boolean(invoice.errorMessage)) && (
+                                  <Alert
+                                    severity="error"
+                                    icon={<AlertCircle size={18} />}
+                                    sx={{
+                                      py: 0.75,
+                                      px: 1.5,
+                                      borderRadius: 1.5,
+                                      "& .MuiAlert-message": {
+                                        fontSize: "0.8rem",
+                                        wordBreak: "break-word",
+                                      },
+                                    }}
+                                  >
+                                    <Typography
+                                      variant="caption"
+                                      fontWeight={700}
+                                      display="block"
+                                    >
+                                      Motivo por el que no se timbró:
+                                    </Typography>
+                                    {invoice.errorMessage ||
+                                      "Error desconocido al timbrar el comprobante."}
+                                  </Alert>
+                                )}
+
+                              {invoice.status === "PENDING" && (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  sx={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 0.75,
+                                  }}
+                                >
+                                  <Clock size={14} />
+                                  El comprobante se encuentra en proceso de
+                                  timbrado asíncrono. Las descargas se
+                                  habilitarán al completarse.
+                                </Typography>
+                              )}
+
+                              {invoice.status === "CANCELLED" && (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                >
+                                  Este comprobante fiscal fue cancelado.
+                                </Typography>
+                              )}
+
+                              {invoice.status === "FAILED" && (
+                                <Button
+                                  fullWidth
+                                  variant="contained"
+                                  color="warning"
+                                  size="small"
+                                  startIcon={<RefreshCw size={15} />}
+                                  disabled={retryingInvoiceId === invoice.id}
+                                  onClick={() => handleRetryInvoice(invoice.id)}
+                                >
+                                  {retryingInvoiceId === invoice.id
+                                    ? "Reintentando timbrado..."
+                                    : "Reintentar timbrado"}
+                                </Button>
+                              )}
+                            </Stack>
+                          )}
+                        </Box>
+                      );
+                    })}
+                  </Stack>
+                )}
               </CardContent>
             </Card>
           )}
@@ -740,7 +1114,7 @@ export default function VentaDetalle() {
             >
               <CardContent sx={{ p: 2 }}>
                 <Typography variant="subtitle2" fontWeight={700} mb={1.5}>
-                  Artículos [{sale.items.length}]
+                  {`Artículos [${sale.items.reduce((sum, item) => sum + item.quantity, 0)}]`}
                 </Typography>
                 <Stack spacing={1.5}>
                   {sale.items.map((item) => (
@@ -789,13 +1163,10 @@ export default function VentaDetalle() {
                           Cantidad: {item.quantity}
                         </Typography>
                         {item.backorderedQuantity > 0 && (
-                          <Chip
-                            icon={<AlertTriangle size={12} />}
-                            label={`${item.backorderedQuantity} de ${item.quantity} en backorder`}
-                            size="small"
-                            color="warning"
-                            variant="outlined"
-                            sx={{ mt: 0.5, height: 22, fontSize: "0.6875rem" }}
+                          <BackorderChip
+                            backorderedQuantity={item.backorderedQuantity}
+                            quantity={item.quantity}
+                            sx={{ mt: 0.5 }}
                           />
                         )}
                       </Box>
@@ -871,16 +1242,40 @@ export default function VentaDetalle() {
                           {formatCurrency(sale.credit.downPayment)}
                         </Typography>
                       </Stack>
-                      <Box sx={{ bgcolor: "grey.100", borderRadius: 1, px: 2, py: 1 }}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center">
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Typography variant="body2" color="text.secondary">
+                          Monto a financiar
+                        </Typography>
+                        <Typography variant="body2" fontWeight={600}>
+                          {formatCurrency(sale.credit.financedAmount)}
+                        </Typography>
+                      </Stack>
+                      {creditInstallmentPlan && (
+                        <Box sx={{ bgcolor: "grey.100", borderRadius: 1, px: 2, py: 1 }}>
                           <Typography variant="body2" color="text.secondary">
-                            {sale.credit.termMonths} Meses de
+                            {creditInstallmentPlan}
                           </Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {formatCurrency(sale.credit.installmentAmount)}
+                        </Box>
+                      )}
+                      {(sale.loyaltyPointsEarned ?? 0) > 0 ? (
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography variant="body2" color="text.secondary">
+                            Folypuntos generados
+                          </Typography>
+                          <Typography variant="body2" fontWeight={600} color="success.dark">
+                            +{(sale.loyaltyPointsEarned ?? 0).toLocaleString("es-MX")} pts
                           </Typography>
                         </Stack>
-                      </Box>
+                      ) : sale.credit.status !== "PAID" ? (
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography variant="body2" color="text.secondary">
+                            Folypuntos al liquidar
+                          </Typography>
+                          <Typography variant="body2" fontWeight={600} color="success.dark">
+                            +{(sale.loyaltyPointsToEarn ?? 0).toLocaleString("es-MX")} pts
+                          </Typography>
+                        </Stack>
+                      ) : null}
                     </>
                   )}
                 </Stack>
@@ -946,8 +1341,30 @@ export default function VentaDetalle() {
                       </Typography>
                     </Stack>
                     <Stack direction="row" justifyContent="space-between">
+                      <Typography variant="body2" color="text.secondary">
+                        Capital pendiente
+                      </Typography>
+                      <Typography variant="body2">
+                        {formatCurrency(
+                          layawayBalance?.principalOutstanding ??
+                          Math.max(0, sale.layaway.totalAmount - sale.layaway.paidAmount),
+                        )}
+                      </Typography>
+                    </Stack>
+                    {layawayBalance && layawayBalance.lateFee.outstanding > 0 && (
+                      <Stack direction="row" justifyContent="space-between">
+                        <Typography variant="body2" color="error.main">
+                          Mora ({layawayBalance.lateFee.daysAccrued} días,{" "}
+                          {layawayBalance.lateFee.annualRatePercent}% anual)
+                        </Typography>
+                        <Typography variant="body2" color="error.main">
+                          {formatCurrency(layawayBalance.lateFee.outstanding)}
+                        </Typography>
+                      </Stack>
+                    )}
+                    <Stack direction="row" justifyContent="space-between">
                       <Typography variant="h6" fontWeight={700}>
-                        Restante
+                        Adeudo total
                       </Typography>
                       <Typography variant="h6" fontWeight={700}>
                         {formatCurrency(layawayRemaining)}
@@ -975,7 +1392,7 @@ export default function VentaDetalle() {
                     </Box>
                   )}
 
-                  {sale.layaway.status === "ACTIVE" && (
+                  {isOpenLayawayStatus(sale.layaway.status) && hasOpenCashierSession && (
                     <>
                       <Divider sx={{ mb: 2 }} />
                       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
@@ -1074,15 +1491,6 @@ export default function VentaDetalle() {
                       </Button>
                       <Button
                         fullWidth
-                        variant="contained"
-                        disabled={layawayRemaining > 0 || completeLayawayMutation.isPending}
-                        onClick={() => completeLayawayMutation.mutate()}
-                        sx={{ textTransform: "none", mb: 1 }}
-                      >
-                        {completeLayawayMutation.isPending ? "Completando..." : "Completar apartado"}
-                      </Button>
-                      <Button
-                        fullWidth
                         variant="text"
                         color="error"
                         onClick={() => setCancelLayawayModalOpen(true)}
@@ -1122,64 +1530,90 @@ export default function VentaDetalle() {
                     </Typography>
                   )}
 
-                  {sale.client.primaryAddress && (
-                    <Box mt={2}>
-                      {primaryCoords && googleMapsBrowserApiKey ? (
-                        <Box sx={{ mb: 1.5 }}>
-                          <StaticLocationMap
-                            coords={primaryCoords}
-                            apiKey={googleMapsBrowserApiKey}
-                            height={160}
-                            borderRadius={2}
-                          />
-                        </Box>
-                      ) : (
-                        <Box
-                          sx={{
-                            width: "100%",
-                            height: 160,
-                            bgcolor: "grey.100",
-                            borderRadius: 2,
-                            mb: 1.5,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
+                  {sale.deliveryType === "ADDRESS" &&
+                    (sale.deliveryAddressFormatted ||
+                      sale.client.primaryAddress) && (
+                      <Box mt={2}>
+                        {deliveryAddressCoords && googleMapsBrowserApiKey ? (
+                          <Box sx={{ mb: 1.5 }}>
+                            <StaticLocationMap
+                              coords={deliveryAddressCoords}
+                              apiKey={googleMapsBrowserApiKey}
+                              height={160}
+                              borderRadius={2}
+                            />
+                          </Box>
+                        ) : (
+                          <Box
+                            sx={{
+                              width: "100%",
+                              height: 160,
+                              bgcolor: "grey.100",
+                              borderRadius: 2,
+                              mb: 1.5,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <Typography variant="caption" color="text.disabled">
+                              Sin coordenadas registradas
+                            </Typography>
+                          </Box>
+                        )}
+                        {(sale.client.primaryAddress?.latitude == null ||
+                          sale.client.primaryAddress?.longitude == null ||
+                          !Number.isFinite(
+                            Number(sale.client.primaryAddress.latitude),
+                          ) ||
+                          !Number.isFinite(
+                            Number(sale.client.primaryAddress.longitude),
+                          )) && (
+                            <Alert
+                              severity="warning"
+                              onClick={() => setAddressModal("origin")}
+                              sx={{ mb: 1.5, cursor: "pointer" }}
+                            >
+                              Faltan coordenadas en el domicilio origen. Por favor,
+                              actualiza los datos del cliente.
+                            </Alert>
+                          )}
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
                         >
-                          <Typography variant="caption" color="text.disabled">
-                            Sin coordenadas registradas
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                          >
+                            Dirección de entrega
                           </Typography>
-                        </Box>
-                      )}
-                      <Stack
-                        direction="row"
-                        justifyContent="space-between"
-                        alignItems="center"
-                      >
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                        >
-                          Dirección de entrega
+                          <Button
+                            size="small"
+                            sx={{
+                              textTransform: "none",
+                              minWidth: "auto",
+                              px: 1,
+                              py: 0.25,
+                              fontWeight: 500,
+                            }}
+                            onClick={() => setAddressModal("order")}
+                          >
+                            Cambiar
+                          </Button>
+                        </Stack>
+                        <Typography variant="body2" mt={0.5}>
+                          {sale.deliveryAddressFormatted ??
+                            sale.client.primaryAddress?.formatted}
                         </Typography>
-                        <Button
-                          size="small"
-                          sx={{ textTransform: "none", minWidth: 0, p: 0, fontWeight: 500 }}
-                          onClick={() => setAddressModalOpen(true)}
-                        >
-                          Cambiar
-                        </Button>
-                      </Stack>
-                      <Typography variant="body2" mt={0.5}>
-                        {sale.deliveryAddressFormatted ?? sale.client.primaryAddress.formatted}
-                      </Typography>
-                      {sale.client.email && (
-                        <Typography variant="caption" color="text.secondary" display="block" mt={0.25}>
-                          {sale.client.email}
-                        </Typography>
-                      )}
-                    </Box>
-                  )}
+                        {sale.client.email && (
+                          <Typography variant="caption" color="text.secondary" display="block" mt={0.25}>
+                            {sale.client.email}
+                          </Typography>
+                        )}
+                      </Box>
+                    )}
                 </CardContent>
               </Card>
             )}
@@ -1193,13 +1627,19 @@ export default function VentaDetalle() {
         branchId={sale?.branchId ?? undefined}
         value={sale?.deliveryDate ?? null}
         onConfirm={(date) => {
+          if (sale?.deliveryType === "BRANCH") {
+            setDateMutation.mutate({
+              delivery_date: date,
+              delivery_type: "BRANCH",
+              branch_id: sale.deliveryBranchId ?? undefined,
+            });
+            return;
+          }
           setDateMutation.mutate({
             delivery_date: date,
-            // Sin tipo/sucursal/dirección propios ya guardados en la
-            // venta (sale.deliveryType === null), este flujo asume
-            // domicilio a la dirección principal del cliente, igual
-            // que el comportamiento previo de esta pantalla.
-            address_id: sale?.client?.primaryAddress?.id,
+            delivery_type: "ADDRESS",
+            address_id:
+              sale?.deliveryAddressId ?? sale?.client?.primaryAddress?.id,
           });
         }}
         onRemove={sale?.deliveryDate ? () => removeDateMutation.mutate() : undefined}
@@ -1208,24 +1648,38 @@ export default function VentaDetalle() {
       />
 
       <DeliveryAddressModal
-        open={addressModalOpen}
-        onClose={() => setAddressModalOpen(false)}
-        onSaved={(address) => updateAddressMutation.mutate(address)}
+        open={addressModal != null}
+        title={
+          addressModal === "origin"
+            ? "Domicilio del cliente"
+            : "Nueva dirección de entrega"
+        }
+        onClose={() => setAddressModal(null)}
+        initial={
+          addressModal === "origin" ? sale?.client?.primaryAddress : null
+        }
+        onSubmit={async (draft) => {
+          if (addressModal === "origin") {
+            await updateOriginMutation.mutateAsync(draft);
+            return;
+          }
+          await updateOrderAddressMutation.mutateAsync(draft);
+        }}
       />
 
-      <ConfirmModal
-        open={cancelLayawayModalOpen}
-        onClose={() => setCancelLayawayModalOpen(false)}
-        onConfirm={async () => {
-          await cancelLayawayMutation.mutateAsync();
-        }}
-        loading={cancelLayawayMutation.isPending}
-        title="Cancelar apartado"
-        description="Esta acción cancelará el apartado y liberará el inventario reservado. ¿Deseas continuar?"
-        confirmLabel="Cancelar apartado"
-        cancelLabel="Volver"
-        confirmColor="error"
-      />
+      {cancelLayawayModalOpen && sale.layaway ? (
+        <SaleCancellationModal
+          open
+          saleId={sale.id}
+          preselectAll
+          onClose={() => setCancelLayawayModalOpen(false)}
+          onSuccess={() => {
+            setCancelLayawayModalOpen(false);
+            queryClient.invalidateQueries({ queryKey: ["venta-detail", saleId] });
+            queryClient.invalidateQueries({ queryKey: ["layaway-balance"] });
+          }}
+        />
+      ) : null}
     </DetailPageShell>
   );
 }

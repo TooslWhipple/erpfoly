@@ -6,15 +6,17 @@ import {
   MenuItem,
   ListItemIcon,
   ListItemText,
-  Stack,
 } from "@mui/material";
-import { Ban, Download, FileText, MoreVertical, Wrench } from "lucide-react";
+import { Download, FileCog, FileSymlink, FileText, MoreVertical } from "lucide-react";
 import numeral from "numeral";
-import { ConfirmModal, StatusChip } from "@/components";
+import { StatusChip } from "@/components";
 import type { StatusChipVariant } from "@/components/StatusChip";
-import { cancelInvoiceArticle } from "@/data/atencion-cliente.mockData";
-import { getMockRecoverySheetIdByInvoiceId } from "@/data/recovery-sheets.mockData";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  canCreateCustomerSupportRepair,
+  canReadCustomerSupportRepair,
+} from "@/lib/permissions";
 import type {
   ArticleStatus,
   InvoiceArticle,
@@ -22,7 +24,9 @@ import type {
   ServiceOrder,
 } from "@/types/atencion-cliente.types";
 import {
+  ArticleActionButton,
   ArticleActionsRow,
+  ArticleAside,
   ArticleCard,
   ArticleCode,
   ArticleDescription,
@@ -32,8 +36,8 @@ import {
   ArticleDetails,
   ArticleLeft,
   ArticleMetaRow,
+  ArticleStatusWrap,
   ArticlesList,
-  ServiceOrderButton,
 } from "@/styles/atencion-cliente.styles";
 import { CreateServiceOrderModal } from "./CreateServiceOrderModal";
 import { ServiceOrderDetailModal } from "./ServiceOrderDetailModal";
@@ -63,17 +67,19 @@ function formatCurrency(value: number): string {
 export interface InvoiceArticlesTabProps {
   invoice: InvoiceDetail;
   onRefresh?: () => void;
-  onRequestCancelInvoice?: () => void;
 }
 
 export function InvoiceArticlesTab({
   invoice,
   onRefresh,
-  onRequestCancelInvoice,
 }: InvoiceArticlesTabProps) {
   const router = useRouter();
-  const showSuccess = useSnackbarStore((state) => state.showSuccess);
   const showError = useSnackbarStore((state) => state.showError);
+  const { hasPermission } = usePermissions();
+  const canCreateOrder = canCreateCustomerSupportRepair(hasPermission);
+  const canReadOrder = canReadCustomerSupportRepair(hasPermission);
+
+  const invoiceCancelled = invoice.status === "cancelado";
 
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
   const [menuArticle, setMenuArticle] = useState<InvoiceArticle | null>(null);
@@ -81,10 +87,6 @@ export function InvoiceArticlesTab({
   const [createArticleId, setCreateArticleId] = useState<string | undefined>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
-  const [cancelArticle, setCancelArticle] = useState<InvoiceArticle | null>(
-    null,
-  );
-  const [cancelLoading, setCancelLoading] = useState(false);
 
   const handleOpenMenu = (
     event: React.MouseEvent<HTMLElement>,
@@ -139,34 +141,14 @@ export function InvoiceArticlesTab({
     setDetailOpen(true);
   };
 
-  const handleRequestCancel = (article: InvoiceArticle) => {
-    handleCloseMenu();
-    setCancelArticle(article);
-  };
-
-  const handleConfirmCancel = async () => {
-    if (!cancelArticle) return;
-    setCancelLoading(true);
-    try {
-      await cancelInvoiceArticle(cancelArticle.id);
-      showSuccess("El artículo se canceló correctamente.");
-      setCancelArticle(null);
-      onRefresh?.();
-    } catch (error) {
-      console.error("[InvoiceArticlesTab] Error canceling article:", error);
-      showError("No se pudo cancelar el artículo. Intenta de nuevo.");
-    } finally {
-      setCancelLoading(false);
-    }
-  };
-
-  const handleRecoverySheet = () => {
-    const recoverySheetId = getMockRecoverySheetIdByInvoiceId(invoice.id);
-    if (recoverySheetId) {
-      void router.push(`/inventario/hojas-recuperacion/${recoverySheetId}`);
+  const handleRecoverySheet = (article: InvoiceArticle) => {
+    if (article.recoverySheetId) {
+      void router.push(
+        `/inventario/hojas-recuperacion/${article.recoverySheetId}`,
+      );
       return;
     }
-    showSuccess("La hoja de recuperación estará disponible próximamente.");
+    showError("Esta orden aún no tiene hoja de recuperación.");
   };
 
   const showServiceOrderButton = (article: InvoiceArticle) =>
@@ -180,90 +162,99 @@ export function InvoiceArticlesTab({
     article.status === "esperando_recuperacion" ||
     article.status === "recuperado";
 
+  const articleCancelled = menuArticle?.status === "cancelado";
+
+  const serviceOrderMenuDisabled = (() => {
+    if (!menuArticle) return true;
+    if (menuArticle.serviceOrderId) return !canReadOrder;
+    if (invoiceCancelled || articleCancelled) return true;
+    return !canCreateOrder;
+  })();
+
   return (
     <>
       <ArticlesList>
-        {invoice.articles.map((article) => (
-          <ArticleCard key={article.id}>
-            <ArticleLeft>
-              <ArticleMetaRow>
-                <ArticleCode>{article.code}</ArticleCode>
-                <StatusChip
-                  label={ARTICLE_STATUS_LABELS[article.status]}
-                  variant={ARTICLE_STATUS_VARIANTS[article.status]}
+        {
+          invoice.articles.map((article) => (
+            <ArticleCard key={article.id}>
+              <ArticleLeft>
+                <ArticleMetaRow>
+                  <ArticleCode>{article.code}</ArticleCode>
+                  <ArticleStatusWrap>
+                    <StatusChip
+                      label={ARTICLE_STATUS_LABELS[article.status]}
+                      variant={ARTICLE_STATUS_VARIANTS[article.status]}
+                      size="small"
+                    />
+                  </ArticleStatusWrap>
+                </ArticleMetaRow>
+                <ArticleDescription>{article.description}</ArticleDescription>
+                {
+                  (showServiceOrderButton(article) || showRecoverySheetButton(article)) &&
+                  <ArticleActionsRow>
+                    {
+                      showRecoverySheetButton(article) &&
+                      <ArticleActionButton
+                        variant="option"
+                        color="inherit"
+                        size="small"
+                        startIcon={<FileSymlink size={16} color="#2563EB" />}
+                        onClick={() => handleRecoverySheet(article)}>
+                        Hoja de recuperación
+                      </ArticleActionButton>
+                    }
+                    {showServiceOrderButton(article) && (
+                      <ArticleActionButton
+                        variant="option"
+                        color="inherit"
+                        size="small"
+                        startIcon={<FileCog size={16} color="#FB923C" />}
+                        onClick={() => handleServiceOrderClick(article)}
+                      >
+                        Órden de servicio
+                      </ArticleActionButton>
+                    )}
+                  </ArticleActionsRow>
+                }
+              </ArticleLeft>
+
+              <ArticleAside>
+                <ArticleDetails>
+                  <ArticleDetailItem>
+                    <ArticleDetailLabel>Precio</ArticleDetailLabel>
+                    <ArticleDetailValue>
+                      {formatCurrency(article.price)}
+                    </ArticleDetailValue>
+                  </ArticleDetailItem>
+                  <ArticleDetailItem>
+                    <ArticleDetailLabel>Promociones</ArticleDetailLabel>
+                    <ArticleDetailValue>
+                      {formatCurrency(article.promotions)}
+                    </ArticleDetailValue>
+                  </ArticleDetailItem>
+                  <ArticleDetailItem>
+                    <ArticleDetailLabel>Total</ArticleDetailLabel>
+                    <ArticleDetailValue>
+                      {formatCurrency(article.total)}
+                    </ArticleDetailValue>
+                  </ArticleDetailItem>
+                  <ArticleDetailItem>
+                    <ArticleDetailLabel>Puntos</ArticleDetailLabel>
+                    <ArticleDetailValue>{article.points}</ArticleDetailValue>
+                  </ArticleDetailItem>
+                </ArticleDetails>
+
+                <IconButton
                   size="small"
-                />
-              </ArticleMetaRow>
-              <ArticleDescription>{article.description}</ArticleDescription>
-              {(showServiceOrderButton(article) ||
-                showRecoverySheetButton(article)) && (
-                <ArticleActionsRow>
-                  {showRecoverySheetButton(article) && (
-                    <ServiceOrderButton
-                      startIcon={<Download size={14} />}
-                      onClick={handleRecoverySheet}
-                    >
-                      Hoja de recuperación
-                    </ServiceOrderButton>
-                  )}
-                  {showServiceOrderButton(article) && (
-                    <ServiceOrderButton
-                      startIcon={<Wrench size={14} />}
-                      onClick={() => handleServiceOrderClick(article)}
-                    >
-                      Órden de servicio
-                    </ServiceOrderButton>
-                  )}
-                </ArticleActionsRow>
-              )}
-            </ArticleLeft>
-
-            <Stack
-              direction="row"
-              alignItems="flex-start"
-              spacing={1}
-              sx={{
-                flexShrink: 0,
-                width: { xs: "100%", md: "auto" },
-                justifyContent: { xs: "space-between", md: "flex-end" },
-              }}
-            >
-              <ArticleDetails>
-                <ArticleDetailItem>
-                  <ArticleDetailLabel>Precio</ArticleDetailLabel>
-                  <ArticleDetailValue>
-                    {formatCurrency(article.price)}
-                  </ArticleDetailValue>
-                </ArticleDetailItem>
-                <ArticleDetailItem>
-                  <ArticleDetailLabel>Promociones</ArticleDetailLabel>
-                  <ArticleDetailValue>
-                    {formatCurrency(article.promotions)}
-                  </ArticleDetailValue>
-                </ArticleDetailItem>
-                <ArticleDetailItem>
-                  <ArticleDetailLabel>Total</ArticleDetailLabel>
-                  <ArticleDetailValue>
-                    {formatCurrency(article.total)}
-                  </ArticleDetailValue>
-                </ArticleDetailItem>
-                <ArticleDetailItem>
-                  <ArticleDetailLabel>Puntos</ArticleDetailLabel>
-                  <ArticleDetailValue>{article.points}</ArticleDetailValue>
-                </ArticleDetailItem>
-              </ArticleDetails>
-
-              <IconButton
-                size="small"
-                aria-label="Opciones del artículo"
-                onClick={(event) => handleOpenMenu(event, article)}
-                sx={{ flexShrink: 0 }}
-              >
-                <MoreVertical size={18} />
-              </IconButton>
-            </Stack>
-          </ArticleCard>
-        ))}
+                  aria-label="Opciones del artículo"
+                  onClick={(event) => handleOpenMenu(event, article)}
+                  sx={{ flexShrink: 0 }}
+                >
+                  <MoreVertical size={18} />
+                </IconButton>
+              </ArticleAside>
+            </ArticleCard>
+          ))}
       </ArticlesList>
 
       <Menu
@@ -275,6 +266,7 @@ export function InvoiceArticlesTab({
       >
         <MenuItem
           onClick={() => menuArticle && handleServiceOrderClick(menuArticle)}
+          disabled={serviceOrderMenuDisabled}
         >
           <ListItemIcon>
             <FileText size={16} />
@@ -284,15 +276,6 @@ export function InvoiceArticlesTab({
               ? "Ver órden de servicio"
               : "Generar órden de servicio"}
           </ListItemText>
-        </MenuItem>
-        <MenuItem
-          onClick={() => menuArticle && handleRequestCancel(menuArticle)}
-          sx={{ color: "error.main" }}
-        >
-          <ListItemIcon sx={{ color: "error.main" }}>
-            <Ban size={16} />
-          </ListItemIcon>
-          <ListItemText>Cancelar artículo</ListItemText>
         </MenuItem>
       </Menu>
 
@@ -310,18 +293,6 @@ export function InvoiceArticlesTab({
         invoice={invoice}
         onClose={handleCloseDetail}
         onSuccess={onRefresh}
-        onRequestCancelInvoice={onRequestCancelInvoice}
-      />
-
-      <ConfirmModal
-        open={Boolean(cancelArticle)}
-        onClose={() => !cancelLoading && setCancelArticle(null)}
-        onConfirm={handleConfirmCancel}
-        title="Cancelar artículo"
-        itemName={cancelArticle?.description}
-        confirmLabel="Cancelar artículo"
-        type="error"
-        loading={cancelLoading}
       />
     </>
   );

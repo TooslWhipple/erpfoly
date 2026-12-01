@@ -7,7 +7,13 @@ import {
   Build as BuildIcon,
   Visibility as VisibilityIcon,
 } from "@mui/icons-material";
-import { Title, TableCrud, StatsCardGroup, TabFilters } from "@/components";
+import {
+  Title,
+  TableCrud,
+  StatsCardGroup,
+  TabFilters,
+  DiscontinuedChip,
+} from "@/components";
 import { Grid, Skeleton, Stack } from "@mui/material";
 import type {
   Column,
@@ -16,7 +22,10 @@ import type {
 } from "@/components/TableCrud";
 import type { StatsCardData } from "@/components/StatsCard";
 import type { TabOption } from "@/components/TabFilters";
-import { INVENTORY_COLORS } from "@/styles/inventario/styles";
+import {
+  INVENTORY_COLORS,
+  inventoryQuantityColor,
+} from "@/styles/inventario/styles";
 import { INVENTORY_READ } from "@/lib/permissions";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
@@ -24,6 +33,8 @@ import {
   getInventoryList,
   getInventoryStats,
   type InventoryListItem,
+  type InventoryQuantityFilter,
+  type InventorySortOrder,
   type InventoryStats,
 } from "@/services/inventory.service";
 
@@ -33,13 +44,32 @@ export default function Inventario() {
   const router = useRouter();
   const [stats, setStats] = useState<InventoryStats | null>(null);
   const [activeTab, setActiveTab] = useState("all");
+  const [quantityFilter, setQuantityFilter] =
+    useState<InventoryQuantityFilter | null>(null);
+  const [sortField, setSortField] = useState<InventoryQuantityFilter | null>(
+    null,
+  );
+  const [sortOrder, setSortOrder] = useState<InventorySortOrder>("desc");
 
   const listExtraParams = useMemo(() => {
-    if (activeTab === "all") {
-      return {};
+    const params: {
+      status?: string;
+      quantityFilter?: InventoryQuantityFilter;
+      sortField?: InventoryQuantityFilter;
+      sortOrder?: InventorySortOrder;
+    } = {};
+    if (activeTab !== "all") {
+      params.status = activeTab;
     }
-    return { status: activeTab };
-  }, [activeTab]);
+    if (quantityFilter) {
+      params.quantityFilter = quantityFilter;
+    }
+    if (sortField) {
+      params.sortField = sortField;
+      params.sortOrder = sortOrder;
+    }
+    return params;
+  }, [activeTab, quantityFilter, sortField, sortOrder]);
 
   const {
     data: items,
@@ -62,7 +92,7 @@ export default function Inventario() {
 
   useEffect(() => {
     setPage(0);
-  }, [activeTab, setPage]);
+  }, [activeTab, quantityFilter, sortField, sortOrder, setPage]);
 
   const [searchInput, setSearchInput, debouncedSearch] = useDebouncedInput(
     searchValue,
@@ -100,6 +130,24 @@ export default function Inventario() {
     setActiveTab(value);
   }, []);
 
+  const handleQuantityCardClick = useCallback((id: string) => {
+    if (id === "total") {
+      setQuantityFilter(null);
+      return;
+    }
+    setQuantityFilter((current) =>
+      current === id ? null : (id as InventoryQuantityFilter),
+    );
+  }, []);
+
+  const handleSortChange = useCallback(
+    (field: string, order: InventorySortOrder) => {
+      setSortField(field as InventoryQuantityFilter);
+      setSortOrder(order);
+    },
+    [],
+  );
+
   const handleViewDetail = useCallback(
     (item: InventoryListItem) => {
       const sku = item.code.replace(/\s+/g, "");
@@ -117,31 +165,35 @@ export default function Inventario() {
 
   const statsCards: StatsCardData[] = stats
     ? [
-        {
-          id: "total",
-          label: "Total artículos",
-          value: stats.totalItems,
-          icon: <GridViewIcon />,
-        },
-        {
-          id: "inStock",
-          label: "En existencia",
-          value: stats.inStock,
-          icon: <SyncIcon />,
-        },
-        {
-          id: "inTransit",
-          label: "En tránsito",
-          value: stats.inTransit,
-          icon: <ShippingIcon />,
-        },
-        {
-          id: "damaged",
-          label: "Mercancía dañada",
-          value: stats.damaged,
-          icon: <BuildIcon />,
-        },
-      ]
+      {
+        id: "total",
+        label: "Total artículos",
+        value: stats.totalItems,
+        icon: <GridViewIcon />,
+        clickable: true,
+      },
+      {
+        id: "inStock",
+        label: "En existencia",
+        value: stats.inStock,
+        icon: <SyncIcon />,
+        clickable: true,
+      },
+      {
+        id: "inTransit",
+        label: "En tránsito",
+        value: stats.inTransit,
+        icon: <ShippingIcon />,
+        clickable: true,
+      },
+      {
+        id: "damaged",
+        label: "Mercancía dañada",
+        value: stats.damaged,
+        icon: <BuildIcon />,
+        clickable: true,
+      },
+    ]
     : [];
 
   const columns: Column<InventoryListItem>[] = [
@@ -165,6 +217,12 @@ export default function Inventario() {
       } as Record<string, StatusChipVariant>,
     },
     {
+      id: "isDiscontinued",
+      label: "Etiqueta",
+      size: "lg",
+      format: (_value, row) => (row.isDiscontinued ? <DiscontinuedChip /> : "—"),
+    },
+    {
       id: "name",
       label: "Nombre",
       size: "xl",
@@ -179,58 +237,65 @@ export default function Inventario() {
     {
       id: "line",
       label: "Línea",
-      size: "md",
+      size: "xl",
+      truncate: true,
     },
     {
       id: "inStock",
       label: "En existencia",
       type: "number",
       size: "sm",
-      align: "left",
-      format: (value) => (
-        <span
-          style={{
-            color: INVENTORY_COLORS.green,
-            fontWeight: 500,
-          }}
-        >
-          {String(value)}
-        </span>
-      ),
+      sortable: true,
+      format: (value) => {
+        const n = Number(value);
+        return (
+          <span
+            style={{
+              color: inventoryQuantityColor(n, INVENTORY_COLORS.green),
+              fontWeight: 500,
+            }}>
+            {String(value)}
+          </span>
+        );
+      },
     },
     {
       id: "inTransit",
       label: "En tránsito",
       type: "number",
       size: "sm",
-      align: "left",
-      format: (value) => (
-        <span
-          style={{
-            color: INVENTORY_COLORS.yellow,
-            fontWeight: 500,
-          }}
-        >
-          {String(value)}
-        </span>
-      ),
+      sortable: true,
+      format: (value) => {
+        const n = Number(value);
+        return (
+          <span
+            style={{
+              color: inventoryQuantityColor(n, INVENTORY_COLORS.yellow),
+              fontWeight: 500,
+            }}>
+            {String(value)}
+          </span>
+        );
+      },
     },
     {
       id: "damaged",
       label: "Dañada",
       type: "number",
       size: "sm",
-      align: "left",
-      format: (value) => (
-        <span
-          style={{
-            color: INVENTORY_COLORS.red,
-            fontWeight: 500,
-          }}
-        >
-          {String(value)}
-        </span>
-      ),
+      sortable: true,
+      format: (value) => {
+        const n = Number(value);
+        return (
+          <span
+            style={{
+              color: inventoryQuantityColor(n, INVENTORY_COLORS.red),
+              fontWeight: 500,
+            }}>
+            {String(value)}
+          </span>
+        );
+      },
     },
   ];
 
@@ -249,7 +314,12 @@ export default function Inventario() {
       <Title title="Inventario" />
 
       {stats ? (
-        <StatsCardGroup cards={statsCards} columns={4} />
+        <StatsCardGroup
+          cards={statsCards}
+          columns={4}
+          activeCardId={quantityFilter ?? "total"}
+          onCardClick={handleQuantityCardClick}
+        />
       ) : (
         <Grid container spacing={2}>
           {[1, 2, 3, 4].map((i) => (
@@ -296,7 +366,14 @@ export default function Inventario() {
         onRowsPerPageChange={handleRowsPerPageChange}
         onRowClick={handleRowClick}
         actions={rowActions}
-        emptyMessage="No hay artículos en inventario"
+        sortField={sortField ?? undefined}
+        sortOrder={sortOrder}
+        onSortChange={handleSortChange}
+        emptyMessage={
+          quantityFilter
+            ? "No hay artículos con cantidad mayor a 0 en esa columna"
+            : "No hay artículos en inventario"
+        }
       />
     </Stack>
   );

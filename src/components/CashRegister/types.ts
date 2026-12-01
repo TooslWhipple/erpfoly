@@ -1,6 +1,8 @@
-import { CashRegisterStatus } from "@/styles/cajas.styles";
+import type { CashRegisterStatus } from "@/styles/cajas.styles";
 import type { CashMovementType, CashMovementPaymentForm } from "@/lib/cashMovement.constants";
 import type { SaleListItem } from "@/types/ventas.types";
+import type { CashierSalesTab } from "@/hooks/useCashierSales";
+import type { TabOption } from "@/components/TabFilters";
 
 export interface CashRegisterState {
   id: string;
@@ -58,16 +60,12 @@ export interface CashRegisterSearchBarProps {
 }
 
 export interface ClientSearchResultsProps {
-  cashRegisterName: string;
-  cashRegisterStatusLabel: string;
-  cashRegisterStatus: CashRegisterStatus;
   searchQuery: string;
   results: ClientSearchResult[];
   saleResults: SaleListItem[];
   isSearching?: boolean;
   onSearchQueryChange: (value: string) => void;
   onSearch?: () => void;
-  onBack: () => void;
   onRowClick: (client: ClientSearchResult) => void;
   onSaleRowClick: (sale: SaleListItem) => void;
   mode: CashSearchMode;
@@ -75,11 +73,7 @@ export interface ClientSearchResultsProps {
 }
 
 export interface CashRegisterHistoryProps {
-  cashRegisterName: string;
-  cashRegisterStatusLabel: string;
-  cashRegisterStatus: CashRegisterStatus;
   movements: CashMovement[];
-  onBack: () => void;
 }
 
 export interface CashRegisterDashboardProps {
@@ -93,7 +87,14 @@ export interface CashRegisterDashboardProps {
   onCut: () => void;
   onWithdrawal: () => void;
   onViewAllHistory: () => void;
+  onViewClosings?: () => void;
   movements?: CashMovement[];
   mode: CashSearchMode;
   onModeChange: (mode: CashSearchMode) => void;
+  pendingSales?: SaleListItem[];
+  pendingLoading?: boolean;
+  collectionTabs: TabOption[];
+  activeCollectionTab: CashierSalesTab;
+  onCollectionTabChange: (value: CashierSalesTab) => void;
+  onProcessSale: (sale: SaleListItem) => void;
 }

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Stack, Button, Typography, Skeleton, Grid } from "@mui/material";
+import { Stack, Button, Typography, Skeleton, Grid, Tooltip, Box } from "@mui/material";
 import {
   Breadcrumbs,
   VerticalSidebarTabs,
@@ -15,8 +15,9 @@ import { SectionContent } from "@/components/CreditApplicationDetailSections";
 import type { BreadcrumbItem } from "@/components/Breadcrumbs";
 import type { VerticalSidebarTabItem } from "@/components/VerticalSidebarTabs";
 import type { CreditApplicationDetailSection } from "@/types/solicitud-credito-detail.types";
-import { getCreditApplicationById } from "@/services/creditApplications.service";
+import { getCreditApplicationById, consultCreditBureau } from "@/services/creditApplications.service";
 import { mapCreditApplicationDetailResponseToReviewDetail } from "@/lib/creditApplicationReviewDetailMapper";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
 import {
   DetailLayout,
   SidebarColumn,
@@ -87,6 +88,9 @@ export default function CreditApplicationReviewPage() {
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [requestAdditionalInfoOpen, setRequestAdditionalInfoOpen] =
     useState(false);
+  const [isConsultingBuro, setIsConsultingBuro] = useState(false);
+  const showSuccess = useSnackbarStore((s) => s.showSuccess);
+  const showError = useSnackbarStore((s) => s.showError);
   const idString = typeof id === "string" ? id : undefined;
   const numericId = idString !== undefined ? Number(idString) : NaN;
   const idIsValid = idString !== undefined && Number.isFinite(numericId);
@@ -105,6 +109,27 @@ export default function CreditApplicationReviewPage() {
         : null,
     [detailQuery.data, idIsValid, numericId],
   );
+  const handleConsultBuro = useCallback(async () => {
+    if (!idString) return;
+    setIsConsultingBuro(true);
+    try {
+      const result = await consultCreditBureau(idString);
+      await detailQuery.refetch();
+      if (!result) {
+        showError("No se pudo consultar Buró de Crédito.");
+        return;
+      }
+      if (result.success || result.consultStatus === "SUCCESS") {
+        showSuccess(result.message || "Consulta a Buró realizada correctamente.");
+        return;
+      }
+      showError(result.message || "La consulta a Buró falló.");
+    } catch {
+      showError("No se pudo consultar Buró de Crédito.");
+    } finally {
+      setIsConsultingBuro(false);
+    }
+  }, [detailQuery, idString, showError, showSuccess]);
   const breadcrumbs: BreadcrumbItem[] = [
     {
       label: "Solicitudes de crédito",
@@ -227,6 +252,28 @@ export default function CreditApplicationReviewPage() {
       </Stack>
     );
   }
+  const canApproveByBuro = detail.creditBureau.queryStatus === "SUCCESS";
+  const buroApproveBlockReason =
+    detail.creditBureau.queryStatus === "FAILED"
+      ? "La consulta a Buró falló; reintenta antes de aprobar."
+      : detail.creditBureau.queryStatus === "NOT_QUERIED"
+        ? "Consulta Buró de Crédito pendiente."
+        : "";
+  const canApproveByFaceMatch = detail.faceMatch.status === "SUCCESS";
+  const faceMatchApproveBlockReason =
+    detail.faceMatch.status === "FAILED"
+      ? "Identidad no verificada: el rostro capturado no coincide con la identificación."
+      : detail.faceMatch.status === "NOT_VERIFIED"
+        ? "Falta la verificación biométrica facial exitosa."
+        : "";
+  const approveDisabledByStatus =
+    detail.status === "DRAFT" || detail.status === "CANCELLED";
+  const approveButtonDisabled =
+    approveDisabledByStatus || !canApproveByBuro || !canApproveByFaceMatch;
+  const approveTooltipTitle =
+    !approveDisabledByStatus
+      ? faceMatchApproveBlockReason || buroApproveBlockReason
+      : "";
   return (
     <>
       <Stack spacing={3}>
@@ -246,7 +293,10 @@ export default function CreditApplicationReviewPage() {
               disableGoToProfile={!detail.approvedClientId}
             />
           ) : detail.status === "REJECTED" ? (
-            <CreditApplicationStatusCard variant="rejected" />
+            <CreditApplicationStatusCard
+              variant="rejected"
+              rejectionReason={detail.rejectionReason}
+            />
           ) : (
             <Grid container spacing={1} flexWrap="wrap">
               <Grid
@@ -292,16 +342,19 @@ export default function CreditApplicationReviewPage() {
                   md: "auto",
                 }}
               >
-                <Button
-                  fullWidth
-                  variant="contained"
-                  onClick={() => setApproveModalOpen(true)}
-                  disabled={
-                    detail.status === "DRAFT" || detail.status === "CANCELLED"
-                  }
-                >
-                  Aprobar solicitud
-                </Button>
+                <Tooltip title={approveTooltipTitle}>
+                  <Box
+                    component="span"
+                    sx={{ display: "inline-flex", width: "100%" }}>
+                    <Button
+                      fullWidth
+                      variant="contained"
+                      onClick={() => setApproveModalOpen(true)}
+                      disabled={approveButtonDisabled}>
+                      Aprobar solicitud
+                    </Button>
+                  </Box>
+                </Tooltip>
               </Grid>
             </Grid>
           )}
@@ -331,6 +384,8 @@ export default function CreditApplicationReviewPage() {
                 detail={detail}
                 activeSection={activeSection}
                 onOpenImageViewer={handleOpenImageViewer}
+                onConsultBuro={handleConsultBuro}
+                isConsultingBuro={isConsultingBuro}
               />
             </RevisionContentWrapper>
           </ContentColumn>

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
 import {
   Button,
@@ -13,32 +13,37 @@ import type { BreadcrumbItem } from "@/components/Breadcrumbs";
 import { useClientPayment } from "@/hooks/clientes/useClientPayment";
 import {
   CreditAccountCard,
+  LayawayAccountCard,
   PaymentCapturePanel,
-  PaymentSuccessView,
   PaymentSummaryPanel,
 } from "../../abonos/components";
 import { ErrorState } from "@/styles/clientes/detalle.styles";
-import {
-  Card,
-  PageLayout,
-  SidebarColumn,
-} from "@/styles/clientes/abonos.styles";
+import { Card } from "@/styles/clientes/abonos.styles";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
+import { getClientPaymentAccessDenialMessage } from "@/utils/clientPaymentAccess";
+
 export default function ClientPaymentPage() {
   const router = useRouter();
+  const showWarning = useSnackbarStore((s) => s.showWarning);
   const {
     routerReady,
     clientId,
     fromCashRegister,
     cashRegisterName,
     context,
+    accessDeniedReason,
     loading,
     error,
     paymentMethod,
     isCashDeposit,
     paymentAmount,
     isSubmitting,
-    paymentResult,
-    totalOutstanding,
+    layaways,
+    layawayAmounts,
+    summaryOutstanding,
+    summaryCollectable,
+    summaryAmount,
+    hasCredits,
     change,
     hasPartialInstallmentRemainder,
     partialRemainderDecision,
@@ -53,6 +58,7 @@ export default function ClientPaymentPage() {
     setPaymentMethod,
     setIsCashDeposit,
     setPaymentAmount,
+    setLayawayAmount,
     setPaymentAmountByInstallmentCount,
     setPaymentTerminalId,
     setPartialRemainderDecision,
@@ -61,6 +67,30 @@ export default function ClientPaymentPage() {
     submitPayment,
     refetch,
   } = useClientPayment();
+
+  useEffect(() => {
+    if (!routerReady || loading || !accessDeniedReason) return;
+
+    const message = getClientPaymentAccessDenialMessage(accessDeniedReason);
+    if (message) showWarning(message);
+
+    const destination = fromCashRegister
+      ? "/cajas"
+      : clientId
+        ? `/clientes/${clientId}`
+        : "/clientes";
+
+    void router.replace(destination);
+  }, [
+    accessDeniedReason,
+    clientId,
+    fromCashRegister,
+    loading,
+    router,
+    routerReady,
+    showWarning,
+  ]);
+
   const breadcrumbs: BreadcrumbItem[] = useMemo(() => {
     const clientName = context?.clientName ?? "...";
     if (fromCashRegister) {
@@ -111,14 +141,7 @@ export default function ClientPaymentPage() {
     }
     router.push("/clientes");
   };
-  const handleDownloadReceipt = () => {
-    if (!paymentResult?.receiptUrl) return;
-    const link = document.createElement("a");
-    link.href = paymentResult.receiptUrl;
-    link.download = `comprobante-${paymentResult.id}.pdf`;
-    link.click();
-  };
-  if (!routerReady || loading) {
+  if (!routerReady || loading || accessDeniedReason) {
     return (
       <Stack spacing={3}>
         <Skeleton variant="text" width="60%" height={32} />
@@ -153,17 +176,6 @@ export default function ClientPaymentPage() {
   if (!context) {
     return null;
   }
-  if (paymentResult) {
-    return (
-      <Stack spacing={3}>
-        <Breadcrumbs items={breadcrumbs} showBackButton onBack={handleBack} />
-        <PaymentSuccessView
-          result={paymentResult}
-          onDownloadReceipt={handleDownloadReceipt}
-        />
-      </Stack>
-    );
-  }
   return (
     <Stack spacing={3}>
       <Breadcrumbs items={breadcrumbs} showBackButton onBack={handleBack} />
@@ -177,9 +189,11 @@ export default function ClientPaymentPage() {
           }}
         >
           <Card>
-            <Typography variant="h6" fontWeight={600}>
-              Selecciona las letras que deseas cobrar:
-            </Typography>
+            {hasCredits && (
+              <Typography variant="h6" fontWeight={600}>
+                Selecciona las letras que deseas cobrar:
+              </Typography>
+            )}
 
             {orderedCreditAccounts.map((account, index) => (
               <CreditAccountCard
@@ -194,6 +208,23 @@ export default function ClientPaymentPage() {
                 onMoveDown={(purchaseId) => moveCreditOrder(purchaseId, "down")}
               />
             ))}
+
+            {layaways.length > 0 && (
+              <>
+                <Typography variant="h6" fontWeight={600}>
+                  {hasCredits ? "Apartados:" : "Captura el abono de cada apartado:"}
+                </Typography>
+                {layaways.map((layaway) => (
+                  <LayawayAccountCard
+                    key={layaway.layawayId}
+                    layaway={layaway}
+                    amount={layawayAmounts[layaway.layawayId] ?? 0}
+                    disabled={isSubmitting}
+                    onAmountChange={setLayawayAmount}
+                  />
+                ))}
+              </>
+            )}
           </Card>
         </Grid>
         <Grid
@@ -205,8 +236,9 @@ export default function ClientPaymentPage() {
         >
           <Stack width="100%" spacing={2}>
             <PaymentSummaryPanel
-              totalOutstanding={totalOutstanding}
-              paymentAmount={paymentAmount}
+              totalOutstanding={summaryOutstanding}
+              collectableAmount={summaryCollectable}
+              paymentAmount={summaryAmount}
             />
             <PaymentCapturePanel
               paymentAmount={paymentAmount}
@@ -221,6 +253,7 @@ export default function ClientPaymentPage() {
               paymentTerminals={paymentTerminals}
               paymentTerminalsLoading={paymentTerminalsLoading}
               totalPendingInstallmentsCount={totalPendingInstallmentsCount}
+              showCreditControls={hasCredits}
               onPaymentAmountChange={setPaymentAmount}
               onPaymentMethodChange={setPaymentMethod}
               onCashDepositChange={setIsCashDeposit}

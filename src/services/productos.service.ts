@@ -1,4 +1,4 @@
-import { get, patch, post, unwrapOrThrow, type ApiResult, type PaginatedRowsResponse } from "@/lib/axios";
+import { del, get, patch, post, unwrapOrThrow, type ApiResult, type PaginatedRowsResponse } from "@/lib/axios";
 import { buildListUrl } from "@/lib/apiHelpers";
 import {
     normalizeSavePromotionPayload,
@@ -152,7 +152,7 @@ export function buildCreateProductRequest(
         currency: priceData.currency,
         exchangeRate: Number(priceData.exchangeRate),
         iva: Number(priceData.iva),
-        isLiquidation: priceData.liquidation,
+        isDiscontinued: priceData.discontinued,
         costBasisForCalculation: priceData.costBasisForCalculation,
         suppliers: suppliers.map((s) => ({
             supplierId: s.supplierId,
@@ -243,10 +243,32 @@ export async function getProductPreviewCode(
 
 export async function getProductPricePreview(
     costo: number,
-    margenPercent: number
+    margenPercent: number,
+    iva?: number,
 ): Promise<ApiResult<ProductPricePreviewResponse>> {
     return get<ProductPricePreviewResponse>(`${PRODUCTS_BASE}/price-preview`, {
-        params: { costo, margenPercent },
+        params: {
+            costo,
+            margenPercent,
+            ...(iva != null && Number.isFinite(iva) ? { iva } : {}),
+        },
+    });
+}
+
+export async function deleteProduct(id: number): Promise<ApiResult<{ message: string }>> {
+    return del<{ message: string }>(`${PRODUCTS_BASE}/${id}`);
+}
+
+export async function restoreProduct(id: number): Promise<ApiResult<{ message: string }>> {
+    return patch<{ message: string }>(`${PRODUCTS_BASE}/${id}/restore`);
+}
+
+export async function setProductEndOfLife(
+    id: number,
+    discontinued: boolean,
+): Promise<ApiResult<{ message: string }>> {
+    return patch<{ message: string }>(`${PRODUCTS_BASE}/${id}/end-of-life`, {
+        discontinued,
     });
 }
 
@@ -277,6 +299,7 @@ export interface ProductDetailPriceDto {
     averageCost: number;
     lastCost: number;
     liquidation: boolean;
+    discontinued?: boolean;
     costBasisForCalculation?: CostBasisForCalculation | null;
     lastEditedBy?: string | null;
     lastEditedDate?: string | null;
@@ -474,6 +497,7 @@ export function productDetailDtoToFormSnapshot(detail: ProductDetailDto): Loaded
         exchangeRate: (price?.exchangeRate ?? 1).toFixed(2),
         iva: String(price?.iva ?? 16),
         liquidation: Boolean(price?.liquidation),
+        discontinued: Boolean(price?.discontinued),
         costBasisForCalculation: normalizeCostBasis(price?.costBasisForCalculation ?? undefined),
         lastCost: (price?.lastCost ?? 0).toFixed(2),
         averageCost: (price?.averageCost ?? 0).toFixed(2),
@@ -603,6 +627,7 @@ export interface ProductListItem {
     department: string;
     line: string;
     supplier: string | null;
+    isDiscontinued?: boolean;
 }
 export interface GetProductsQueryParams {
     page: number;
@@ -680,6 +705,14 @@ export interface ProductBySupplierItem {
     inStock: number;
     pendingSupply: number;
     score: number;
+    /** Solo con `destinationBranchId` (traspasos): capacidad de la sucursal destino. */
+    destinationMinStock?: number;
+    /** `null` = sin límite. */
+    destinationMaxStock?: number | null;
+    destinationStock?: number;
+    destinationInTransit?: number;
+    /** `null` = sin límite. Calculado por el back. */
+    destinationRemaining?: number | null;
 }
 
 function normalizeProductsBySupplierResponse(
@@ -726,14 +759,24 @@ export async function getProductsBySupplier(
 }
 
 export async function getProductsByBranch(
-    branchId: number
+    branchId: number,
+    destinationBranchId?: number,
+    excludeOrderId?: number,
 ): Promise<ApiResult<ProductBySupplierItem[]>> {
     if (!Number.isFinite(branchId) || branchId <= 0) {
         return { data: [], error: null };
     }
 
     const result = await get<unknown>(`${PRODUCTS_BASE}/search-by-branch`, {
-        params: { branchId },
+        params: {
+            branchId,
+            ...(destinationBranchId != null && destinationBranchId > 0
+                ? { destinationBranchId }
+                : {}),
+            ...(excludeOrderId != null && excludeOrderId > 0
+                ? { excludeOrderId }
+                : {}),
+        },
     });
 
     if (result.error != null) {
@@ -766,11 +809,19 @@ export async function getProductsCatalog(): Promise<
     return get<ProductsCatalogData>(`${PRODUCTS_BASE}/catalog`);
 }
 
-export async function getProductsByLineIds(lineIds: number[]): Promise<ProductListItem[]> {
-    return unwrapOrThrow(
-        await post<ProductListItem[]>(`${PRODUCTS_BASE}/by-lines`, {
-            lineIds,
-        })
-    );
+export async function getProductsByLineIds(params: {
+	page: number;
+	limit: number;
+	search?: string;
+	lineIds?: number[];
+	[key: string]: unknown;
+}): Promise<ApiResult<PaginatedRowsResponse<ProductListItem> & { scopeTotal: number }>> {
+	const lineIds = Array.isArray(params.lineIds) ? params.lineIds : [];
+	return post(`${PRODUCTS_BASE}/by-lines`, {
+		lineIds,
+		page: params.page,
+		limit: params.limit,
+		search: params.search,
+	});
 }
 

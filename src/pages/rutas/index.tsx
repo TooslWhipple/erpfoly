@@ -75,14 +75,19 @@ export default function RutaPage() {
             </Typography>
           ) : r.routeDetail ? (
             <Stack spacing={2}>
-              <RouteDetailHeader routeDetail={r.routeDetail} />
+              <RouteDetailHeader
+                routeDetail={r.routeDetail}
+                canPublish={r.canPublishRoute}
+                onPublish={() => void r.handlePublishRoute()}
+                isPublishing={r.publishRouteMutation.isPending}
+              />
               <RouteDetailBody
                 routeDetail={r.routeDetail}
                 resolvedRouteId={r.resolvedRouteId}
                 activeTab={r.activeTab}
                 onTabChange={r.setActiveTab}
                 canEditArticles={r.canEditArticles}
-                canUpdateRoute={r.canUpdateRoute}
+                canModifyRoute={r.canModifyRoute}
                 cartaPanelKey={r.cartaPanelKey}
                 pendingCartaLocalFile={r.pendingCartaLocalFile}
                 savingCarta={r.uploadCartaMutation.isPending}
@@ -94,6 +99,7 @@ export default function RutaPage() {
                   r.addAssistantMutation.isPending ||
                   r.removeAssistantMutation.isPending
                 }
+                loadingVehicle={r.assignVehicleMutation.isPending}
                 onSaveCartaPorte={() => void r.handleSaveCartaPorte()}
                 onAddOrders={r.handleOpenAddOrders}
                 onAddOrdersForBranch={r.handleOpenAddOrdersForBranch}
@@ -101,10 +107,20 @@ export default function RutaPage() {
                 onRemoveServerDocument={r.handleRemoveCartaServerDocument}
                 onRequestRemoveOrder={r.handleRequestRemoveRouteOrder}
                 onRequestRemoveItem={r.handleRequestRemoveRouteItem}
-                onAddDriver={() => r.setAddDriverModalOpen(true)}
-                onAddAssistant={() => r.setAddAssistantModalOpen(true)}
+                onRequestRemoveStop={r.handleRequestRemoveScheduledStop}
+                onAddScheduledStop={r.handleAddScheduledStop}
+                originBranchId={r.routeDetail.originBranch?.id ?? null}
+                onAddDriver={() => {
+                  if (!r.canModifyRoute) return;
+                  r.setAddDriverModalOpen(true);
+                }}
+                onAddAssistant={() => {
+                  if (!r.canModifyRoute) return;
+                  r.setAddAssistantModalOpen(true);
+                }}
                 onRemoveDriver={r.handleRequestRemoveDriver}
                 onRemoveAssistant={r.handleRequestRemoveAssistant}
+                onAssignVehicle={(vehicleId) => void r.handleAssignVehicle(vehicleId)}
               />
             </Stack>
           ) : (
@@ -143,6 +159,7 @@ export default function RutaPage() {
         removalLoading={
           r.removeAssistantMutation.isPending ||
           r.removeDriverMutation.isPending ||
+          r.removeScheduledStopMutation.isPending ||
           r.removeRoutePointMutation.isPending ||
           r.removeRoutePointItemMutation.isPending
         }

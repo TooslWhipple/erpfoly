@@ -1,46 +1,54 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
 import { Box, Stack } from "@mui/material";
-import { Title, TabFilters, TableCrud, StatusChip } from "@/components";
+import { Title, TabFilters, TableCrud, StatusChip, DateRangeFilter } from "@/components";
 import type { TabOption } from "@/components/TabFilters";
 import type { Column, RowAction } from "@/components/TableCrud";
 import type { StatusChipVariant } from "@/components/StatusChip/styles";
+import {
+  PRESET_HOY,
+  PRESET_PERIODO,
+  PRESET_SEMANA,
+} from "@/components/DateRangePopover";
+import type { DateRangeSelectOption } from "@/components/DateRangePopover";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
-import { getSales, cancelSale } from "@/services/ventas.service";
+import { getSales } from "@/services/ventas.service";
+import { SaleCancellationModal } from "@/components/SaleCancellationModal";
+import type { HandoverProgress } from "@/types/saleHandover.types";
 import type {
   SaleListItem,
   SalePaymentType,
   SaleStatusTab,
 } from "@/types/ventas.types";
-import { formatDate } from "@/utils/date";
 import dayjs from "@/lib/dayjs";
 import { SALES_CREATE } from "@/lib/permissions";
 import {
   SALE_STATUS_CHIP_LABELS,
   SALE_STATUS_CHIP_VARIANTS,
+  HANDOVER_STATUS_LABELS,
+  HANDOVER_STATUS_VARIANTS,
 } from "@/utils/saleStatus";
-import { useSnackbarStore } from "@/store/useSnackbarStore";
 
 const SEARCH_DEBOUNCE_MS = 300;
+const CANCELLABLE_STATUSES = new Set(["PENDING_CASHIER", "PENDING_PAYMENT", "PAID"]);
+const MEXICO_CITY_TZ = "America/Mexico_City";
 const STATUS_TABS: TabOption[] = [
-  {
-    label: "Todas",
-    value: "all",
-  },
-  {
-    label: "Finalizadas",
-    value: "finalized",
-  },
-  {
-    label: "Realizadas",
-    value: "completed",
-  },
-  {
-    label: "Pendientes",
-    value: "pending",
-  },
+  { label: "Todas", value: "all" },
+  { label: "Pendiente de cobro", value: "pendingCollection" },
+  { label: "En apartado", value: "pendingPayment" },
+  { label: "Pagada", value: "paid" },
+  { label: "Cancelada", value: "cancelled" },
 ];
+const SALES_DATE_OPTIONS: DateRangeSelectOption[] = [
+  { value: PRESET_HOY, label: "Hoy" },
+  { value: PRESET_SEMANA, label: "Esta semana" },
+  { value: PRESET_PERIODO, label: "Fecha personalizable" },
+];
+
+function todayInMexicoCity(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: MEXICO_CITY_TZ });
+}
 const PAYMENT_TYPE_LABELS: Record<SalePaymentType, string> = {
   CREDIT: "Crédito",
   CASH: "Contado",
@@ -51,29 +59,36 @@ const PAYMENT_TYPE_CHIP_VARIANTS: Record<SalePaymentType, StatusChipVariant> = {
   CASH: "success",
   LAYAWAY: "infoAlt",
 };
-function formatRelativeDate(value: unknown): string {
-  const d = value == null ? dayjs() : dayjs(value as string | number | Date);
-  if (!d.isValid()) return "—";
-  const now = dayjs();
-  const diffMin = now.diff(d, "minute");
-  const diffHours = now.diff(d, "hour");
-  const diffDays = now.diff(d, "day");
-  if (diffMin < 60) return `Hace ${diffMin} min`;
-  if (diffHours < 24) return `Hace ${diffHours} h`;
-  if (diffDays === 1) return "Ayer";
-  return formatDate(d, "D MMM");
+
+function formatAbsoluteListDate(value: unknown): string {
+  const d = value == null ? null : dayjs(value as string | number | Date);
+  if (!d?.isValid()) return "—";
+  const day = d.format("D");
+  const month = d.format("MMM");
+  const year = d.format("YYYY");
+  const capitalizedMonth = month.charAt(0).toUpperCase() + month.slice(1);
+  return `${day} ${capitalizedMonth} ${year}`;
 }
+
+function formatItemCount(count: number): string {
+  if (count === 1) return "1 artículo";
+  return `${count} artículos`;
+}
+
 export default function Ventas() {
   const router = useRouter();
-  const showSuccess = useSnackbarStore((s) => s.showSuccess);
-  const showError = useSnackbarStore((s) => s.showError);
+  const [cancelSaleId, setCancelSaleId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState("all");
-  const statusTabExtra =
-    activeTab === "all"
-      ? undefined
-      : {
-          statusTab: activeTab as SaleStatusTab,
-        };
+  const [dateFrom, setDateFrom] = useState(todayInMexicoCity);
+  const [dateTo, setDateTo] = useState(todayInMexicoCity);
+  const extraParams = useMemo(
+    () => ({
+      statusTab: activeTab as SaleStatusTab,
+      dateFrom,
+      dateTo,
+    }),
+    [activeTab, dateFrom, dateTo],
+  );
   const {
     data: ventas,
     total: totalRows,
@@ -91,7 +106,7 @@ export default function Ventas() {
     initialPage: 0,
     initialRowsPerPage: 10,
     initialSearch: "",
-    extraParams: statusTabExtra,
+    extraParams,
   });
   const [searchInput, setSearchInput, debouncedSearch] = useDebouncedInput(
     searchValue,
@@ -104,14 +119,11 @@ export default function Ventas() {
     setActiveTab(value);
     setPage(0);
   };
-  const handleCancelSale = async (row: SaleListItem) => {
-    const res = await cancelSale(row.id);
-    if (res.error) {
-      showError(res.error.message);
-      return;
-    }
-    showSuccess(`Venta ${row.folio} cancelada. Inventario liberado.`);
-    void refetch();
+  const handleDateRangeChange = (range: { startDate: string; endDate: string }) => {
+    const today = todayInMexicoCity();
+    setDateFrom(range.startDate || today);
+    setDateTo(range.endDate || range.startDate || today);
+    setPage(0);
   };
   const tabs = STATUS_TABS.map((t) => ({
     ...t,
@@ -122,6 +134,12 @@ export default function Ventas() {
   };
   const columns: Column<SaleListItem>[] = [
     {
+      id: "folio",
+      label: "Folio",
+      size: "sm",
+      format: (value) => String(value ?? "—"),
+    },
+    {
       id: "status",
       label: "Estatus",
       size: "sm",
@@ -130,33 +148,23 @@ export default function Ventas() {
       chipVariantMap: SALE_STATUS_CHIP_VARIANTS,
     },
     {
-      id: "folio",
-      label: "Folio",
-      size: "sm",
-      format: (value) => String(value ?? "—"),
-    },
-    {
-      id: "productName",
-      label: "Artículo",
-      size: "xl",
-      format: (value, row) => (
-        <Stack direction="row" alignItems="center" spacing={1.5}>
-          <Box
-            component="img"
-            src={row.productImageUrl ?? "/placeholder-product.png"}
-            alt={String(value ?? "")}
-            sx={{
-              width: 36,
-              height: 36,
-              borderRadius: 1,
-              objectFit: "cover",
-              flexShrink: 0,
-              bgcolor: "grey.100",
-            }}
+      // El progreso solo es significativo en ventas de recolección en sucursal.
+      id: "handoverStatus",
+      label: "Entrega",
+      size: "md",
+      format: (value, row) => {
+        const status = value as HandoverProgress | undefined;
+        if (!status || row.deliveryType !== "BRANCH" || row.status === "CANCELLED") {
+          return "—";
+        }
+        return (
+          <StatusChip
+            label={HANDOVER_STATUS_LABELS[status]}
+            size="small"
+            variant={HANDOVER_STATUS_VARIANTS[status]}
           />
-          <span>{String(value ?? "—")}</span>
-        </Stack>
-      ),
+        );
+      },
     },
     {
       id: "clientName",
@@ -165,10 +173,16 @@ export default function Ventas() {
       format: (value) => String(value ?? "—"),
     },
     {
+      id: "itemCount",
+      label: "Nº artículos",
+      size: "sm",
+      format: (value) => formatItemCount(typeof value === "number" ? value : 0),
+    },
+    {
       id: "createdAt",
       label: "Fecha",
       size: "md",
-      format: (value) => formatRelativeDate(value),
+      format: (value) => formatAbsoluteListDate(value),
     },
     {
       id: "paymentType",
@@ -186,27 +200,50 @@ export default function Ventas() {
         );
       },
     },
+    {
+      id: "totalAmount",
+      label: "Total",
+      size: "md",
+      type: "currency",
+      align: "right",
+    },
   ];
   const actions: RowAction<SaleListItem>[] = [
     {
       id: "cancelar",
       label: "Cancelar venta",
       color: "error",
-      hidden: (row) => row.status !== "PENDING_CASHIER",
-      onClick: (row) => void handleCancelSale(row),
+      hidden: (row) => !CANCELLABLE_STATUSES.has(row.status),
+      onClick: (row) => setCancelSaleId(row.id),
     },
   ];
   return (
     <Stack direction="column" spacing={3}>
       <Title
-        title="Ventas"
+        title={
+          <>
+            <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+              Órdenes de ventas de
+            </Box>
+            <DateRangeFilter
+              variant="title"
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              onChange={handleDateRangeChange}
+              options={SALES_DATE_OPTIONS}
+              timeZone={MEXICO_CITY_TZ}
+              label="Hoy"
+            />
+          </>
+        }
         actions={[
           {
             id: "nueva-venta",
-            label: "Nueva",
+            label: "Nueva venta",
             onClick: () => void router.push("/ventas/nueva"),
             variant: "contained",
             color: "primary",
+            size: "large",
             permission: SALES_CREATE,
           },
         ]}
@@ -233,8 +270,17 @@ export default function Ventas() {
         onPageChange={setPage}
         onRowsPerPageChange={setRowsPerPage}
         onRowClick={handleRowClick}
-        emptyMessage="No hay ventas registradas"
+        emptyMessage="No hay órdenes registradas"
       />
+
+      {cancelSaleId !== null ? (
+        <SaleCancellationModal
+          open
+          saleId={cancelSaleId}
+          onClose={() => setCancelSaleId(null)}
+          onSuccess={() => void refetch()}
+        />
+      ) : null}
     </Stack>
   );
 }

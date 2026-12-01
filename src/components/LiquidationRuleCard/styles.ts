@@ -1,6 +1,5 @@
 import { styled } from "@mui/material/styles";
 import { Box, Select, TextField, Typography } from "@mui/material";
-import { theme } from "@/styles/theme";
 
 // ============================================================================
 // CARD
@@ -16,6 +15,11 @@ export const RuleCardContainer = styled(Box)(({ theme }) => ({
   border: `1px solid ${theme.palette.app.border}`,
   backgroundColor: theme.palette.background.paper,
   marginBottom: theme.spacing(2),
+  minWidth: 0,
+  [theme.breakpoints.down("md")]: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
 }));
 
 export const RuleNumberBadge = styled(Box)(({ theme }) => ({
@@ -44,6 +48,10 @@ export const RuleOperatorSelect = styled(Select)(({ theme }) => ({
   "& .MuiSelect-select": {
     padding: theme.spacing(1, 2),
   },
+  [theme.breakpoints.down("md")]: {
+    minWidth: 0,
+    width: "100%",
+  },
 }));
 
 export const RuleValueInput = styled(TextField)(({ theme }) => ({
@@ -53,6 +61,9 @@ export const RuleValueInput = styled(TextField)(({ theme }) => ({
     fontSize: 14,
     textAlign: "center",
   },
+  [theme.breakpoints.down("md")]: {
+    width: "100%",
+  },
 }));
 
 export const RulePeriodSelect = styled(Select)(({ theme }) => ({
@@ -60,6 +71,10 @@ export const RulePeriodSelect = styled(Select)(({ theme }) => ({
   fontSize: 14,
   "& .MuiSelect-select": {
     padding: theme.spacing(1, 2),
+  },
+  [theme.breakpoints.down("md")]: {
+    minWidth: 0,
+    width: "100%",
   },
 }));
 
@@ -69,6 +84,9 @@ export const RulePromotionInput = styled(TextField)(({ theme }) => ({
     padding: theme.spacing(1, 1.5),
     fontSize: 14,
   },
+  [theme.breakpoints.down("md")]: {
+    width: "100%",
+  },
 }));
 
 export const RuleActions = styled(Box)(({ theme }) => ({
@@ -77,4 +95,27 @@ export const RuleActions = styled(Box)(({ theme }) => ({
   gap: theme.spacing(0.5),
   marginLeft: "auto",
   flexShrink: 0,
+  [theme.breakpoints.down("md")]: {
+    marginLeft: 0,
+    justifyContent: "flex-end",
+    width: "100%",
+  },
+}));
+
+export const RuleAutoDiscontinue = styled(Box)(({ theme }) => ({
+  flexBasis: "100%",
+  minWidth: 0,
+  paddingLeft: theme.spacing(5.5),
+  "& .MuiFormControlLabel-root": {
+    marginLeft: 0,
+    marginRight: 0,
+    alignItems: "center",
+    gap: theme.spacing(1),
+  },
+  "& .MuiFormControlLabel-label": {
+    color: theme.palette.text.secondary,
+  },
+  [theme.breakpoints.down("md")]: {
+    paddingLeft: 0,
+  },
 }));

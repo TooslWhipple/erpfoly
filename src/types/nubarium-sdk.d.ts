@@ -69,8 +69,22 @@ export interface NubariumFaceCaptureInitConfig {
   [key: string]: unknown;
 }
 
+/** Métodos internos del SDK legacy que fuerzan portrait en tablets/teléfonos. */
+interface NubariumLandscapeGate {
+  showRotate?: () => void;
+  closeRotate?: () => void;
+  isCapturing?: boolean;
+}
+
+/** Hooks we patch for landscape framing errors and retries. */
+interface NubariumFaceCaptureInternals extends NubariumLandscapeGate {
+  resetTask?: () => void;
+  lastReason?: string;
+  getMessage?: (key: string) => string;
+}
+
 declare global {
-  class IdCapture {
+  class IdCapture implements NubariumLandscapeGate {
     init(config: NubariumIdCaptureInitConfig): void;
     setToken(token: string): void;
     load(onLoaded?: () => void): void;
@@ -81,9 +95,20 @@ declare global {
     onSuccess(callback: (data: NubariumIdCaptureSuccessData) => void): IdCapture;
     onFail(callback: (data: NubariumIdCaptureFailData) => void): IdCapture;
     onError(callback: (error: NubariumSdkErrorData) => void): IdCapture;
+    showRotate?: () => void;
+    closeRotate?: () => void;
+    isCapturing?: boolean;
+    rotate?: (
+      srcBase64: string | string[],
+      degrees: number,
+      callback: (resultBase64: string) => void,
+    ) => void;
+    getOrientation?: () => string | null;
+    videoElement?: HTMLVideoElement | null;
+    rootElementId?: string | null;
   }
 
-  class FaceCapture {
+  class FaceCapture implements NubariumFaceCaptureInternals {
     init(config: NubariumFaceCaptureInitConfig): void;
     setToken(token: string): void;
     load(onLoaded?: () => void): void;
@@ -94,6 +119,22 @@ declare global {
     onSuccess(callback: (data: NubariumFaceCaptureSuccessData) => void): FaceCapture;
     onFail(callback: (data: NubariumFaceCaptureFailData) => void): FaceCapture;
     onError(callback: (error: NubariumSdkErrorData) => void): FaceCapture;
+    showRotate?: () => void;
+    closeRotate?: () => void;
+    isCapturing?: boolean;
+    resetTask?: () => void;
+    lastReason?: string;
+    getMessage?: (key: string) => string;
+  }
+
+  class NubSdkCanvasHelper {
+    static captureSnapshot(
+      rootElementId: string,
+      width?: number,
+      height?: number,
+      compression?: number,
+      preview?: boolean,
+    ): string;
   }
 }
 

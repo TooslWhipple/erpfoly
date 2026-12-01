@@ -1,3 +1,5 @@
+import type { RemoteDocumentFile } from "@/types/document-file.types";
+
 export interface CreditApplicationBasicInfo {
   firstName: string;
   firstSurname: string;
@@ -86,8 +88,7 @@ export interface DocumentItem {
   id: string;
   name: string;
   verifiedBy: string;
-  thumbnailUrl: string;
-  fullImageUrl: string;
+  file: RemoteDocumentFile;
 }
 
 export interface CreditApplicationDocumentation {
@@ -96,21 +97,31 @@ export interface CreditApplicationDocumentation {
 
 export interface CreditApplicationCreditBureau {
   clientAuthorized: boolean;
+  queryStatus: "NOT_QUERIED" | "SUCCESS" | "FAILED";
+  score: number | null;
   scoreLabel: string;
   scoreLevel: "excellent" | "good" | "fair" | "poor";
-  signatureUrl?: string;
+  queriedAt: string | null;
+  signatureFile?: RemoteDocumentFile;
+  canQueryNow: boolean;
+  missingFields: string[];
 }
 
 export interface BiometricItem {
   id: string;
   name: string;
   verifiedBy: string;
-  thumbnailUrl?: string;
+  file?: RemoteDocumentFile;
   type: "photo";
 }
 
 export interface CreditApplicationBiometrics {
   items: BiometricItem[];
+}
+
+export interface CreditApplicationFaceMatch {
+  status: "SUCCESS" | "FAILED" | "NOT_VERIFIED";
+  score: number | null;
 }
 
 export interface PurchaseIntentionItem {
@@ -134,6 +145,7 @@ export interface CreditApplicationPurchaseIntention {
 export interface CreditApplicationDetail {
   id: number;
   status: string;
+  rejectionReason?: string | null;
   approvedClientId: number | null;
   approvedBaseCreditLineAmount: number | null;
   riskScore: number;
@@ -145,6 +157,7 @@ export interface CreditApplicationDetail {
   references: CreditApplicationReferences;
   documentation: CreditApplicationDocumentation;
   creditBureau: CreditApplicationCreditBureau;
+  faceMatch: CreditApplicationFaceMatch;
   biometrics: CreditApplicationBiometrics;
   purchaseIntention: CreditApplicationPurchaseIntention;
 }

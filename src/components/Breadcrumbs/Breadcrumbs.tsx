@@ -54,15 +54,25 @@ export function Breadcrumbs({
                 const isClickable = !isLast && item.href;
 
                 return (
-                    <Stack key={index} direction="row" alignItems="center">
+                    <Stack
+                        key={index}
+                        direction="row"
+                        alignItems="center"
+                        sx={{ minWidth: 0, flexShrink: isLast ? 1 : 0 }}
+                    >
                         {index > 0 && <Separator>›</Separator>}
 
                         {isClickable ? (
-                            <BreadcrumbLink onClick={() => handleNavigate(item.href!)}>
+                            <BreadcrumbLink
+                                title={item.label}
+                                onClick={() => handleNavigate(item.href!)}
+                            >
                                 {item.label}
                             </BreadcrumbLink>
                         ) : (
-                            <BreadcrumbCurrent>{item.label}</BreadcrumbCurrent>
+                            <BreadcrumbCurrent title={item.label}>
+                                {item.label}
+                            </BreadcrumbCurrent>
                         )}
                     </Stack>
                 );

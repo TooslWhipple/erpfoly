@@ -1,16 +1,27 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   Box,
+  Checkbox,
+  Chip,
   CircularProgress,
   Typography,
   Skeleton,
   InputAdornment,
+  Alert,
   useTheme,
 } from "@mui/material";
 import { Search } from "lucide-react";
+import numeral from "numeral";
 import { SideModal } from "@/components/SideModal";
 import type { SupplierWithPendingOrders } from "@/types/recepcion-mercancias.types";
-import { getSuppliersWithPendingOrders } from "@/services/recepcion-mercancias.service";
+import { formatDateOnly } from "@/utils/date";
+import {
+  getAvailablePayableInvoices,
+  getPendingArticlesBySupplier,
+  getSuppliersWithPendingOrders,
+  preAuthorizeReception,
+  type AvailablePayableInvoice,
+} from "@/services/recepcion-mercancias.service";
 import {
   SearchInput,
   SupplierList,
@@ -21,14 +32,41 @@ import {
   SupplierCardMeta,
   CreateButton,
   EmptyStateContainer,
+  InvoiceList,
+  InvoiceSelectCard,
+  InvoiceCardBody,
+  InvoiceCardHeader,
+  InvoiceCardTitleRow,
+  InvoiceCardFolio,
+  InvoiceCardDate,
+  InvoiceCardConcept,
+  InvoiceCardAmounts,
+  InvoiceAmountItem,
+  InvoiceAmountLabel,
+  InvoiceAmountValue,
+  InvoiceLinesList,
+  InvoiceLineRow,
+  InvoiceLineInfo,
+  InvoiceLinePrimary,
+  InvoiceLineSecondary,
+  InvoiceLineMeta,
+  InvoiceCheckbox,
 } from "./styles";
+
+const MAX_VISIBLE_LINES = 4;
+
+function formatMoney(value: number): string {
+  return numeral(value).format("$0,0.00");
+}
 
 interface ReceptionOrdersModalProps {
   open: boolean;
   onClose: () => void;
-  onConfirm: (supplierId: number, supplierName: string) => void | Promise<void>;
+  onConfirm: (receptionId: number) => void | Promise<void>;
   loading?: boolean;
 }
+
+type Step = "suppliers" | "invoices";
 
 function formatPendingOrdersLabel(count: number): string {
   if (count === 1) return "1 pedido pendiente";
@@ -42,45 +80,46 @@ export function ReceptionOrdersModal({
   loading = false,
 }: ReceptionOrdersModalProps) {
   const theme = useTheme();
+  const [step, setStep] = useState<Step>("suppliers");
   const [suppliers, setSuppliers] = useState<SupplierWithPendingOrders[]>([]);
   const [loadingSuppliers, setLoadingSuppliers] = useState(false);
-  const [creatingSupplierId, setCreatingSupplierId] = useState<number | null>(null);
+  const [selectedSupplier, setSelectedSupplier] =
+    useState<SupplierWithPendingOrders | null>(null);
+  const [invoices, setInvoices] = useState<AvailablePayableInvoice[]>([]);
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<Set<number>>(
+    () => new Set(),
+  );
+  const [branchId, setBranchId] = useState<number | null>(null);
+  const [loadingInvoices, setLoadingInvoices] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     if (open) {
-      setLoadingSuppliers(true);
-      setCreatingSupplierId(null);
+      setStep("suppliers");
+      setSelectedSupplier(null);
+      setInvoices([]);
+      setSelectedInvoiceIds(new Set());
+      setBranchId(null);
+      setError(null);
       setSearchQuery("");
+      setLoadingSuppliers(true);
       getSuppliersWithPendingOrders()
         .then((result) => {
           if (result.error) {
-            console.error(
-              "[ReceptionOrdersModal] Error fetching suppliers:",
-              result.error,
-            );
             setSuppliers([]);
             return;
           }
           setSuppliers(result.data ?? []);
         })
-        .catch((err) => {
-          console.error("[ReceptionOrdersModal] Error fetching suppliers:", err);
-          setSuppliers([]);
-        })
-        .finally(() => {
-          setLoadingSuppliers(false);
-        });
-    } else {
-      setCreatingSupplierId(null);
-      setSearchQuery("");
+        .catch(() => setSuppliers([]))
+        .finally(() => setLoadingSuppliers(false));
     }
   }, [open]);
 
   const filteredSuppliers = useMemo(() => {
-    if (!searchQuery.trim()) {
-      return suppliers;
-    }
+    if (!searchQuery.trim()) return suppliers;
     const query = searchQuery.toLowerCase();
     return suppliers.filter(
       (supplier) =>
@@ -89,98 +128,319 @@ export function ReceptionOrdersModal({
     );
   }, [suppliers, searchQuery]);
 
-  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchQuery(event.target.value);
+  const handleSelectSupplier = async (supplier: SupplierWithPendingOrders) => {
+    setSelectedSupplier(supplier);
+    setStep("invoices");
+    setLoadingInvoices(true);
+    setError(null);
+    setSelectedInvoiceIds(new Set());
+    try {
+      const [invoicesResult, articlesResult] = await Promise.all([
+        getAvailablePayableInvoices(supplier.id),
+        getPendingArticlesBySupplier(supplier.id),
+      ]);
+      if (invoicesResult.error) {
+        setError(invoicesResult.error.message);
+        setInvoices([]);
+      } else {
+        setInvoices(invoicesResult.data ?? []);
+      }
+      const articles = articlesResult.data ?? [];
+      setBranchId(articles[0]?.branchId ?? null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudieron cargar facturas",
+      );
+      setInvoices([]);
+    } finally {
+      setLoadingInvoices(false);
+    }
   };
 
-  const handleCreate = async (supplier: SupplierWithPendingOrders) => {
-    if (supplier.pendingOrdersCount === 0 || loading || creatingSupplierId != null) {
+  const toggleInvoice = (invoiceId: number) => {
+    setSelectedInvoiceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(invoiceId)) next.delete(invoiceId);
+      else next.add(invoiceId);
+      return next;
+    });
+  };
+
+  const handlePreAuthorize = async () => {
+    if (!selectedSupplier || selectedInvoiceIds.size === 0 || branchId == null) {
+      setError(
+        branchId == null
+          ? "El proveedor no tiene pedidos pendientes con sucursal"
+          : "Selecciona al menos una factura",
+      );
       return;
     }
-    setCreatingSupplierId(supplier.id);
+
+    setSubmitting(true);
+    setError(null);
     try {
-      await onConfirm(supplier.id, supplier.legalName ?? supplier.name);
+      const result = await preAuthorizeReception({
+        supplier_id: selectedSupplier.id,
+        branch_id: branchId,
+        order_date: new Date().toISOString().slice(0, 10),
+        payable_invoice_ids: [...selectedInvoiceIds],
+      });
+      if (result.error || !result.data) {
+        setError(
+          result.error?.message ?? "No se pudo abrir la recepción",
+        );
+        return;
+      }
+      await onConfirm(result.data.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Error al abrir la recepción",
+      );
     } finally {
-      setCreatingSupplierId(null);
+      setSubmitting(false);
     }
   };
 
   const handleClose = () => {
-    if (!loading && !loadingSuppliers && creatingSupplierId == null) {
+    if (!loading && !loadingSuppliers && !submitting && !loadingInvoices) {
       onClose();
     }
   };
 
-  const isBusy = loading || loadingSuppliers || creatingSupplierId != null;
+  const isBusy =
+    loading || loadingSuppliers || submitting || loadingInvoices;
 
   return (
     <SideModal
       open={open}
       onClose={handleClose}
       title="Nueva recepción de mercancía"
+      description={
+        step === "suppliers"
+          ? "Selecciona el proveedor con mercancía en tránsito"
+          : "Selecciona las facturas de la mercancía que vas a recibir"
+      }
       maxWidth="md"
       disableClose={isBusy}
       contentSx={{ flex: 1, minHeight: 0 }}
     >
-      <SearchInput
-        placeholder="Buscar proveedor"
-        value={searchQuery}
-        onChange={handleSearchChange}
-        size="small"
-        fullWidth
-        disabled={loadingSuppliers}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <Search size={18} color={theme.palette.text.secondary} />
-            </InputAdornment>
-          ),
-        }}
-      />
-
-      {loadingSuppliers ? (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-          {Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} variant="rounded" height={72} />
-          ))}
-        </Box>
-      ) : filteredSuppliers.length === 0 ? (
-        <EmptyStateContainer>
-          <Typography variant="body2" color="text.secondary">
-            {searchQuery
-              ? "No se encontraron proveedores"
-              : "No hay proveedores con pedidos por recibir"}
+      {error ? (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          <Typography variant="body2" fontWeight={600}>
+            {error}
           </Typography>
-        </EmptyStateContainer>
-      ) : (
-        <SupplierList>
-          {filteredSuppliers.map((supplier) => {
-            const isCreating = creatingSupplierId === supplier.id;
-            const canCreate = supplier.pendingOrdersCount > 0;
+        </Alert>
+      ) : null}
 
-            return (
-              <SupplierCard key={supplier.id}>
-                <SupplierCardInfo>
-                  <SupplierCardName>{supplier.name}</SupplierCardName>
-                  <SupplierCardLegalName>
-                    {supplier.legalName ?? supplier.name}
-                  </SupplierCardLegalName>
-                </SupplierCardInfo>
-                <SupplierCardMeta>
-                  {formatPendingOrdersLabel(supplier.pendingOrdersCount)}
-                </SupplierCardMeta>
-                <CreateButton
-                  variant="outlined"
-                  color="primary"
-                  disabled={!canCreate || isBusy}
-                  onClick={() => handleCreate(supplier)}
-                >
-                  {isCreating ? <CircularProgress size={18} color="inherit" /> : "Crear"}
-                </CreateButton>
-              </SupplierCard>
-            );
-          })}
-        </SupplierList>
+      {step === "suppliers" ? (
+        <>
+          <SearchInput
+            placeholder="Buscar proveedor"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            size="small"
+            fullWidth
+            disabled={loadingSuppliers}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={18} color={theme.palette.text.secondary} />
+                </InputAdornment>
+              ),
+            }}
+          />
+
+          {loadingSuppliers ? (
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={index} variant="rounded" height={72} />
+              ))}
+            </Box>
+          ) : filteredSuppliers.length === 0 ? (
+            <EmptyStateContainer>
+              <Typography variant="body2" color="text.secondary">
+                {searchQuery
+                  ? "No se encontraron proveedores"
+                  : "No hay proveedores con pedidos por recibir"}
+              </Typography>
+            </EmptyStateContainer>
+          ) : (
+            <SupplierList>
+              {filteredSuppliers.map((supplier) => (
+                <SupplierCard key={supplier.id}>
+                  <SupplierCardInfo>
+                    <SupplierCardName>{supplier.name}</SupplierCardName>
+                    <SupplierCardLegalName>
+                      {supplier.legalName ?? supplier.name}
+                    </SupplierCardLegalName>
+                  </SupplierCardInfo>
+                  <SupplierCardMeta>
+                    {formatPendingOrdersLabel(supplier.pendingOrdersCount)}
+                  </SupplierCardMeta>
+                  <CreateButton
+                    variant="outlined"
+                    color="primary"
+                    disabled={isBusy || supplier.pendingOrdersCount === 0}
+                    onClick={() => handleSelectSupplier(supplier)}
+                  >
+                    Continuar
+                  </CreateButton>
+                </SupplierCard>
+              ))}
+            </SupplierList>
+          )}
+        </>
+      ) : (
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <Typography variant="subtitle2">
+            {selectedSupplier?.name} — facturas pendientes
+          </Typography>
+
+          {loadingInvoices ? (
+            <CircularProgress size={28} />
+          ) : invoices.length === 0 ? (
+            <EmptyStateContainer>
+              <Typography variant="body2" color="text.secondary">
+                No hay facturas disponibles para esta recepción. Aprueba primero
+                la solicitud de factura con sus conceptos CFDI.
+              </Typography>
+            </EmptyStateContainer>
+          ) : (
+            <InvoiceList>
+              {invoices.map((invoice) => {
+                const selected = selectedInvoiceIds.has(invoice.id);
+                const lines = invoice.lines ?? [];
+                const visibleLines = lines.slice(0, MAX_VISIBLE_LINES);
+                const hiddenCount = Math.max(
+                  0,
+                  lines.length - MAX_VISIBLE_LINES,
+                );
+
+                return (
+                  <InvoiceSelectCard
+                    key={invoice.id}
+                    selected={selected}
+                    onClick={() => {
+                      if (!submitting) toggleInvoice(invoice.id);
+                    }}
+                  >
+                    <InvoiceCheckbox>
+                      <Checkbox
+                        checked={selected}
+                        tabIndex={-1}
+                        disableRipple
+                        disabled={submitting}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={() => toggleInvoice(invoice.id)}
+                      />
+                    </InvoiceCheckbox>
+                    <InvoiceCardBody>
+                      <InvoiceCardHeader>
+                        <Box sx={{ minWidth: 0 }}>
+                          <InvoiceCardTitleRow>
+                            <InvoiceCardFolio>
+                              {invoice.invoiceNumber}
+                            </InvoiceCardFolio>
+                            <Chip
+                              label={invoice.paymentType}
+                              size="small"
+                              variant="outlined"
+                              sx={{ height: 22, fontSize: "0.6875rem" }}
+                            />
+                          </InvoiceCardTitleRow>
+                          <InvoiceCardDate>
+                            {formatDateOnly(invoice.issuedAt, "D MMM YYYY")}
+                          </InvoiceCardDate>
+                        </Box>
+                      </InvoiceCardHeader>
+
+                      {invoice.concept ? (
+                        <InvoiceCardConcept>{invoice.concept}</InvoiceCardConcept>
+                      ) : null}
+
+                      <InvoiceCardAmounts>
+                        <InvoiceAmountItem>
+                          <InvoiceAmountLabel>Subtotal</InvoiceAmountLabel>
+                          <InvoiceAmountValue>
+                            {formatMoney(invoice.subtotal)}
+                          </InvoiceAmountValue>
+                        </InvoiceAmountItem>
+                        <InvoiceAmountItem>
+                          <InvoiceAmountLabel>IVA</InvoiceAmountLabel>
+                          <InvoiceAmountValue>
+                            {formatMoney(invoice.iva)}
+                          </InvoiceAmountValue>
+                        </InvoiceAmountItem>
+                        <InvoiceAmountItem>
+                          <InvoiceAmountLabel>Total</InvoiceAmountLabel>
+                          <InvoiceAmountValue emphasized>
+                            {formatMoney(invoice.total)}
+                          </InvoiceAmountValue>
+                        </InvoiceAmountItem>
+                      </InvoiceCardAmounts>
+
+                      {visibleLines.length > 0 ? (
+                        <InvoiceLinesList>
+                          {visibleLines.map((line) => (
+                            <InvoiceLineRow key={line.id}>
+                              <InvoiceLineInfo>
+                                <InvoiceLinePrimary>
+                                  {line.issuerSku
+                                    ? `${line.issuerSku} · ${line.description}`
+                                    : line.description}
+                                  {line.productId == null
+                                    ? " · Sin producto"
+                                    : null}
+                                </InvoiceLinePrimary>
+                                <InvoiceLineSecondary>
+                                  {line.quantity} × {formatMoney(line.unitPrice)}
+                                </InvoiceLineSecondary>
+                              </InvoiceLineInfo>
+                              <InvoiceLineMeta>
+                                {formatMoney(line.amount)}
+                              </InvoiceLineMeta>
+                            </InvoiceLineRow>
+                          ))}
+                          {hiddenCount > 0 ? (
+                            <InvoiceLineSecondary>
+                              y {hiddenCount} concepto
+                              {hiddenCount === 1 ? "" : "s"} más
+                            </InvoiceLineSecondary>
+                          ) : null}
+                        </InvoiceLinesList>
+                      ) : null}
+                    </InvoiceCardBody>
+                  </InvoiceSelectCard>
+                );
+              })}
+            </InvoiceList>
+          )}
+
+          <Box sx={{ display: "flex", gap: 1, mt: "auto" }}>
+            <CreateButton
+              variant="outlined"
+              disabled={isBusy}
+              onClick={() => {
+                setStep("suppliers");
+                setError(null);
+              }}
+            >
+              Atrás
+            </CreateButton>
+            <CreateButton
+              variant="contained"
+              color="primary"
+              disabled={isBusy || selectedInvoiceIds.size === 0}
+              onClick={handlePreAuthorize}
+            >
+              {submitting ? (
+                <CircularProgress size={18} color="inherit" />
+              ) : (
+                "Abrir recepción"
+              )}
+            </CreateButton>
+          </Box>
+        </Box>
       )}
     </SideModal>
   );

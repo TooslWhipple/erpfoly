@@ -10,6 +10,7 @@ export interface InventoryDetail {
     shortName: string;
     description: string;
     status: "active" | "inactive";
+    isDiscontinued: boolean;
     department: {
         id: string;
         code: string;
@@ -33,7 +34,11 @@ export interface InventorySummary {
 export interface BranchInventory {
     id: string;
     branchName: string;
-    stock: number;
+    physicalTotal: number;
+    available: number;
+    pendingDelivery: number;
+    inTransit: number;
+    damaged: number;
     creditPrice: number;
     price: number;
     tags?: string[];

@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
 import Image from "next/image";
-import { Button, Stack, Typography, useTheme } from "@mui/material";
-import { Logout as LogoutIcon } from "@mui/icons-material";
+import { Button, IconButton, Stack, Typography, useTheme } from "@mui/material";
+import { LogOut, PanelLeft } from "lucide-react";
 import { Plus } from "@/components/Icons";
+import { InstallAppControl } from "@/components/InstallAppControl";
 import { useAppNav } from "@/components/Layout";
 import {
   StyledDrawer,
@@ -12,22 +13,27 @@ import {
   UserProfileContainer,
   UserAvatar,
   UserInfoContainer,
-  UserEmail,
+  UserRole,
 } from "./styles";
 import { CreditApplicationIntakeModal } from "@/components/CreditApplicationIntakeModal";
+import { SupplierSelectionModal } from "@/components/SupplierSelectionModal";
 import {
   CREDIT_APPLICATIONS_CREATE,
 } from "@/lib/permissions";
 import { hasAccessRequirement } from "@/lib/routeAccess";
-import { authService } from "@/services/auth.service";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { useAuthStore } from "@/store/useAuthStore";
+import { logoutToLogin } from "@/lib/authSession";
 import NotificationInbox from "@/components/NotificationInbox/NotificationInbox";
+import { CashInDrawerWidget } from "@/components/CashRegister";
 import { createCreditApplicationFromIntake } from "@/services/creditApplications.service";
 import type { CreditApplicationBiometricsData } from "@/types/credit-application-form.types";
+import type { Supplier } from "@/types/pedidos.types";
 import { NAV_ITEMS } from "./sidebarNav.config";
 import { SidebarNavList } from "./SidebarNavList";
 import { filterNavItemsByAccess, getInitialOpenMenus, getInitials } from "./sidebar.utils";
+
+const NEW_ORDER_PATH = "/pedidos/nuevo";
 
 interface SidebarProps {
   open: boolean;
@@ -37,9 +43,8 @@ interface SidebarProps {
 export function Sidebar({ open, onClose }: SidebarProps) {
   const router = useRouter();
   const theme = useTheme();
-  const { isDrawerNav } = useAppNav();
+  const { isDrawerNav, isSidebarCollapsed, toggleSidebarCollapse } = useAppNav();
   const user = useAuthStore((state) => state.user);
-  const clearAuth = useAuthStore((state) => state.logout);
   const showError = useSnackbarStore((state) => state.showError);
   const visibleNavItems = useMemo(() => filterNavItemsByAccess(NAV_ITEMS, user), [user]);
   const canCreateCreditApplication = hasAccessRequirement(user, { permission: CREDIT_APPLICATIONS_CREATE });
@@ -47,6 +52,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     getInitialOpenMenus(router.pathname, visibleNavItems)
   );
   const [intakeModalOpen, setIntakeModalOpen] = useState(false);
+  const [supplierModalOpen, setSupplierModalOpen] = useState(false);
 
   useEffect(() => {
     const newOpenMenus = getInitialOpenMenus(router.pathname, visibleNavItems);
@@ -61,8 +67,34 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     });
   }, [router.pathname, visibleNavItems]);
 
+  const handleOpenSupplierModal = () => {
+    if (isDrawerNav) {
+      onClose();
+    }
+    setSupplierModalOpen(true);
+  };
+
+  const handleSupplierSelect = (supplier: Supplier) => {
+    setSupplierModalOpen(false);
+    void router.push({
+      pathname: NEW_ORDER_PATH,
+      query: {
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+      },
+    });
+  };
+
   const handleNavigation = (path: string) => {
-    router.push(path);
+    if (path === NEW_ORDER_PATH) {
+      handleOpenSupplierModal();
+      return;
+    }
+    if (path.startsWith("https://")) {
+      window.open(path, "_blank", "noopener,noreferrer");
+    } else {
+      void router.push(path);
+    }
     if (isDrawerNav) {
       onClose();
     }
@@ -83,19 +115,21 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   };
 
   const handleIntakeFinalize = async (payload: CreditApplicationBiometricsData) => {
-    const result = await createCreditApplicationFromIntake(payload);
-    if (!result?.id) {
-      showError("No se pudo crear la solicitud, intenta nuevamente.");
-      return;
+    try {
+      const result = await createCreditApplicationFromIntake(payload);
+      await router.push(`/solicitudes-credito/${result.id}`);
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo crear la solicitud, intenta nuevamente.",
+      );
+      throw err;
     }
-
-    await router.push(`/solicitudes-credito/${result.id}`);
   };
 
   const handleLogout = async () => {
-    await authService.logout();
-    clearAuth();
-    await router.push("/login");
+    await logoutToLogin(router);
   };
 
   return (
@@ -104,29 +138,72 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         variant={isDrawerNav ? "temporary" : "permanent"}
         open={isDrawerNav ? open : true}
         onClose={onClose}
-        isMobile={isDrawerNav}>
+        isMobile={isDrawerNav}
+        collapsed={isSidebarCollapsed}
+      >
         <SidebarHeader>
-          <Stack direction="row" alignItems="center" justifyContent="space-between">
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <Image src="/logo/foly.svg" alt="Foly" width={32} height={32} />
-              <Stack>
-                <Typography variant="subtitle2">Folysoft</Typography>
-                <Typography variant="body2" color="text.secondary">V.1.0</Typography>
+          <Stack
+            direction={isSidebarCollapsed ? "column" : "row"}
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={1}
+            sx={{ width: "100%" }}
+          >
+            <Stack
+              direction={isSidebarCollapsed ? "column" : "row"}
+              alignItems="center"
+              spacing={1}
+              sx={{ width: isSidebarCollapsed ? "100%" : "auto" }}
+            >
+              {!isDrawerNav && (
+                <IconButton
+                  size="small"
+                  onClick={toggleSidebarCollapse}
+                  aria-label={isSidebarCollapsed ? "Expandir menú" : "Contraer menú"}
+                  sx={{
+                    border: `1px solid ${theme.palette.app.border}`,
+                    borderRadius: 1,
+                    width: 32,
+                    height: 32,
+                    flexShrink: 0,
+                  }}
+                >
+                  <PanelLeft size={16} color={theme.palette.text.primary} />
+                </IconButton>
+              )}
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Image src="/logo/foly.svg" alt="Foly" width={32} height={32} />
+                {!isSidebarCollapsed && (
+                  <Stack>
+                    <Typography variant="subtitle2" lineHeight={1.2}>
+                      Folysoft
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" lineHeight={1.2}>
+                      V.1.0
+                    </Typography>
+                  </Stack>
+                )}
               </Stack>
             </Stack>
             <NotificationInbox />
           </Stack>
 
-          {canCreateCreditApplication && (
+          {canCreateCreditApplication && !isSidebarCollapsed && (
             <Button
               variant="option"
               color="primary"
               fullWidth
               startIcon={<Plus size={16} color={theme.palette.primary.light} strokeWidth={3} />}
-              onClick={handleOpenNewCreditApplicationIntake}>
+              onClick={handleOpenNewCreditApplicationIntake}
+            >
               Nueva solicitud
             </Button>
           )}
+
+          <CashInDrawerWidget
+            collapsed={isSidebarCollapsed}
+            onNavigate={handleNavigation}
+          />
         </SidebarHeader>
 
         <NavigationContainer>
@@ -134,30 +211,36 @@ export function Sidebar({ open, onClose }: SidebarProps) {
             items={visibleNavItems}
             pathname={router.pathname}
             openMenus={openMenus}
+            collapsed={isSidebarCollapsed}
             onNavigate={handleNavigation}
             onToggleMenu={handleToggleMenu}
           />
         </NavigationContainer>
 
-        <UserProfileContainer>
-          <UserAvatar alt={user?.name ?? "Usuario"}>{getInitials(user?.name)}</UserAvatar>
-          <UserInfoContainer>
-            <Typography variant="subtitle2" noWrap>
-              {user?.name ?? "Usuario"}
-            </Typography>
-            <UserEmail variant="caption" noWrap>
-              {user?.email ?? "Sin correo registrado"}
-            </UserEmail>
-          </UserInfoContainer>
-          <Button
-            variant="text"
+        <UserProfileContainer collapsed={isSidebarCollapsed}>
+          {!isSidebarCollapsed && (
+            <>
+              <UserAvatar alt={user?.name ?? "Usuario"}>{getInitials(user?.name)}</UserAvatar>
+              <UserInfoContainer>
+                <Typography variant="subtitle2" noWrap lineHeight={1.2}>
+                  {user?.name ?? "Usuario"}
+                </Typography>
+                <UserRole variant="caption" color="text.secondary" noWrap lineHeight={1.2}>
+                  {user?.roleName?.trim() || user?.role?.trim() || "Sin rol asignado"}
+                </UserRole>
+              </UserInfoContainer>
+            </>
+          )}
+          <InstallAppControl />
+          <IconButton
             size="small"
             color="inherit"
             onClick={handleLogout}
             aria-label="Cerrar sesión"
+            sx={{ width: 28, height: 28, flexShrink: 0 }}
           >
-            <LogoutIcon fontSize="small" />
-          </Button>
+            <LogOut size={16} color={theme.palette.text.secondary} />
+          </IconButton>
         </UserProfileContainer>
       </StyledDrawer>
 
@@ -165,6 +248,12 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         open={intakeModalOpen}
         onClose={() => setIntakeModalOpen(false)}
         onFinalize={handleIntakeFinalize}
+      />
+
+      <SupplierSelectionModal
+        open={supplierModalOpen}
+        onClose={() => setSupplierModalOpen(false)}
+        onSelect={handleSupplierSelect}
       />
     </>
   );

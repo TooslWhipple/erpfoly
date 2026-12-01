@@ -1,10 +1,28 @@
+import type { ReactNode } from "react";
 import { TableCrud } from "@/components/TableCrud";
 import type { Column } from "@/components/TableCrud";
 import type { BranchInventory } from "@/types/inventario.types";
+import {
+    INVENTORY_COLORS,
+    inventoryQuantityColor,
+} from "@/styles/inventario/styles";
 
 export interface InventoryByBranchTableProps {
     data: BranchInventory[];
     loading?: boolean;
+}
+
+function formatQuantity(value: unknown, positiveColor: string): ReactNode {
+    const n = Number(value);
+    return (
+        <span
+            style={{
+                color: inventoryQuantityColor(n, positiveColor),
+                fontWeight: 500,
+            }}>
+            {String(value)}
+        </span>
+    );
 }
 
 export function InventoryByBranchTable({
@@ -16,27 +34,49 @@ export function InventoryByBranchTable({
             id: "branchName",
             label: "Sucursal",
             size: "xl",
+            align: "left"
         },
         {
-            id: "stock",
-            label: "Existencias",
+            id: "damaged",
+            label: "Dañado",
             type: "number",
             size: "md",
-            align: "left",
+            align: "center",
+            format: (value) => formatQuantity(value, INVENTORY_COLORS.red),
         },
         {
-            id: "creditPrice",
-            label: "Precio crédito",
-            type: "currency",
+            id: "inTransit",
+            label: "En Tránsito",
+            type: "number",
             size: "md",
-            align: "left",
+            align: "center",
+            headerWrap: true,
+            format: (value) => formatQuantity(value, INVENTORY_COLORS.yellow),
         },
         {
-            id: "price",
-            label: "Precio contado",
-            type: "currency",
+            id: "available",
+            label: "Disponible",
+            type: "number",
             size: "md",
-            align: "left",
+            align: "center",
+            format: (value) => formatQuantity(value, INVENTORY_COLORS.green),
+        },
+        {
+            id: "pendingDelivery",
+            label: "Por entregar",
+            type: "number",
+            size: "md",
+            align: "center",
+            headerWrap: true,
+        },
+        {
+            id: "physicalTotal",
+            label: "Físico Total",
+            type: "number",
+            size: "md",
+            align: "center",
+            headerWrap: true,
+            format: (value) => formatQuantity(value, INVENTORY_COLORS.green),
         },
     ];
 

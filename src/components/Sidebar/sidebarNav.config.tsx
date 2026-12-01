@@ -10,12 +10,16 @@ import {
   HeartHandshake,
   ShoppingCart,
 } from "@/components/Icons";
-import { BanknoteArrowDown, Calculator, Receipt } from "lucide-react";
+import { BanknoteArrowDown, BarChart3, Calculator, LifeBuoy, PackageCheck, Receipt } from "lucide-react";
 import {
   QUOTATIONS_READ,
+  REPORTS_READ,
   SALES_READ,
   TRASPASOS_READ,
+  TRASPASOS_INCIDENTS_READ,
   CASH_REGISTERS_READ,
+  DELIVERY_HANDOVER_READ,
+  DELIVERY_HOLD_READ,
   CATALOG_BRANCHES_READ,
   CATALOG_CASH_REGISTERS_READ,
   CATALOG_DEPARTMENTS_READ,
@@ -34,9 +38,11 @@ import {
   CATALOG_SHIPPING_COSTS_READ,
   CATALOG_SUPPLIERS_READ,
   CATALOG_USERS_READ,
+  CATALOG_VEHICLES_READ,
   CREDIT_APPLICATIONS_READ,
   CUSTOMER_COLLECTION_READ,
   CUSTOMER_DELINQUENCY_READ,
+  CUSTOMER_DELINQUENCY_LISTS_READ,
   CUSTOMER_SUPPORT_READ,
   CUSTOMERS_READ,
   DAMAGED_INVENTORY_READ,
@@ -44,16 +50,25 @@ import {
   INVENTORY_LIQUIDATIONS_READ,
   INVENTORY_READ,
   RECOVERY_SHEETS_READ,
+  PHYSICAL_INVENTORY_READ,
   MERCHANDISE_RECEPTION_READ,
   COSTEOS_READ,
   PAYABLE_INVOICES_READ,
   INVOICE_REQUESTS_READ,
   GENERAL_EXPENSES_READ,
+  INTERNAL_PAYABLE_CATEGORIES_READ,
+  DIVERSE_DEBTORS_READ,
+  EXPENSE_REQUESTS_READ,
+  PETTY_CASH_READ,
+  EXPENSE_CONFIGS_READ,
   SUPPLIER_PAYABLES_READ,
   MERCHANDISE_RECEPTION_DISCREPANCIES_READ,
+  NEW_ORDER_READ,
+  ORDERS_CREATE,
   ORDERS_READ,
   ROUTES_READ,
   CATALOG_ZONES_READ,
+  CATALOG_BRANCH_GROUPINGS_READ,
   CATALOG_APPORTIONMENTS_READ,
 } from "@/lib/permissions";
 import type { AccessRequirement } from "@/lib/routeAccess";
@@ -83,12 +98,12 @@ export const NAV_ITEMS: NavItem[] = [
     requirement: { permission: CREDIT_APPLICATIONS_READ },
   },
   {
-    label: "Ventas",
+    label: "Órdenes de venta",
     path: "/ventas",
     icon: <ShoppingCart size={ICON_SIZE} />,
     requirement: { permission: SALES_READ },
     subItems: [
-      { label: "Todas las ventas", path: "/ventas", requirement: { permission: SALES_READ } },
+      { label: "Todas las órdenes", path: "/ventas", requirement: { permission: SALES_READ } },
       { label: "Ventas en rojo", path: "/ventas/en-rojo", requirement: { roles: [ROLE_CODES.ADMINISTRADOR] } },
     ],
   },
@@ -98,6 +113,16 @@ export const NAV_ITEMS: NavItem[] = [
     icon: <ClipboardList size={ICON_SIZE} />,
     requirement: { permission: QUOTATIONS_READ },
   },
+  {
+    label: "Entregas",
+    path: "/entregas",
+    icon: <PackageCheck size={ICON_SIZE} />,
+    requirement: { anyPermissions: [DELIVERY_HANDOVER_READ, DELIVERY_HOLD_READ] },
+    subItems: [
+      { label: "Entregas", path: "/entregas", requirement: { permission: DELIVERY_HANDOVER_READ } },
+      { label: "Resguardos", path: "/entregas/resguardos", requirement: { permission: DELIVERY_HOLD_READ } },
+    ],
+  },
   { label: "Cajas", path: "/cajas", icon: <Monitor size={ICON_SIZE} />, requirement: { permission: CASH_REGISTERS_READ } },
   {
     label: "Clientes",
@@ -106,16 +131,37 @@ export const NAV_ITEMS: NavItem[] = [
     requirement: { permission: CUSTOMERS_READ },
     subItems: [
       { label: "Clientes", path: "/clientes", requirement: { permission: CUSTOMERS_READ } },
-      { label: "Clientes con morosidad", path: "/clientes/morosidad", requirement: { permission: CUSTOMER_DELINQUENCY_READ } },
+      { label: "Clientes con morosidad", path: "/clientes/morosidad", requirement: { anyPermissions: [CUSTOMER_DELINQUENCY_READ, CUSTOMER_DELINQUENCY_LISTS_READ] } },
       { label: "Cobranza automática", path: "/clientes/cobranza", requirement: { permission: CUSTOMER_COLLECTION_READ } },
     ],
   },
-  { label: "Pedidos", path: "/pedidos", icon: <Van size={ICON_SIZE} />, requirement: { permission: ORDERS_READ } },
+  {
+    label: "Pedidos",
+    path: "/pedidos",
+    icon: <Van size={ICON_SIZE} />,
+    requirement: { permission: ORDERS_READ },
+    subItems: [
+      { label: "Todos los pedidos", path: "/pedidos", requirement: { permission: ORDERS_READ } },
+      {
+        label: "Nuevo pedido",
+        path: "/pedidos/nuevo",
+        requirement: { anyPermissions: [ORDERS_CREATE, NEW_ORDER_READ] },
+      },
+    ],
+  },
   {
     label: "Traspasos",
     path: "/traspasos",
     icon: <ClipboardList size={ICON_SIZE} />,
-    requirement: { permission: TRASPASOS_READ },
+    requirement: { anyPermissions: [TRASPASOS_READ, TRASPASOS_INCIDENTS_READ] },
+    subItems: [
+      { label: "Traspasos", path: "/traspasos", requirement: { permission: TRASPASOS_READ } },
+      {
+        label: "Incidencias",
+        path: "/traspasos/incidencias",
+        requirement: { permission: TRASPASOS_INCIDENTS_READ },
+      },
+    ],
   },
   {
     label: "Solicitudes de descuento",
@@ -131,7 +177,9 @@ export const NAV_ITEMS: NavItem[] = [
     subItems: [
       { label: "Inventario", path: "/inventario", requirement: { permission: INVENTORY_READ } },
       { label: "Mercancía dañada", path: "/inventario/mercancia-danada", requirement: { permission: DAMAGED_INVENTORY_READ } },
+      { label: "Devoluciones a proveedor", path: "/inventario/devoluciones-proveedor", requirement: { permission: DAMAGED_INVENTORY_READ } },
       { label: "Hojas de recuperación", path: "/inventario/hojas-recuperacion", requirement: { permission: RECOVERY_SHEETS_READ } },
+      { label: "Inventario físico", path: "/inventario-fisico", requirement: { permission: PHYSICAL_INVENTORY_READ } },
       { label: "Liquidaciones", path: "/inventario/liquidaciones", requirement: { permission: INVENTORY_LIQUIDATIONS_READ } },
       { label: "Recepción de mercancía", path: "/recepcion-mercancias", requirement: { permission: MERCHANDISE_RECEPTION_READ } },
       { label: "Costeos", path: "/costeos", requirement: { permission: COSTEOS_READ } },
@@ -152,6 +200,12 @@ export const NAV_ITEMS: NavItem[] = [
         PAYABLE_INVOICES_READ,
         INVOICE_REQUESTS_READ,
         GENERAL_EXPENSES_READ,
+        INTERNAL_PAYABLE_CATEGORIES_READ,
+        DIVERSE_DEBTORS_READ,
+        EXPENSE_REQUESTS_READ,
+        PETTY_CASH_READ,
+        EXPENSE_CONFIGS_READ,
+  PETTY_CASH_READ,
         SUPPLIER_PAYABLES_READ,
         MERCHANDISE_RECEPTION_DISCREPANCIES_READ,
       ],
@@ -168,8 +222,43 @@ export const NAV_ITEMS: NavItem[] = [
         requirement: { permission: INVOICE_REQUESTS_READ },
       },
       {
-        label: "Interno",
+        label: "Cuentas por pagar",
         path: "/facturas/gastos-generales",
+        requirement: { permission: GENERAL_EXPENSES_READ },
+      },
+      {
+        label: "Categorías de gastos",
+        path: "/facturas/categorias-gastos",
+        requirement: { permission: INTERNAL_PAYABLE_CATEGORIES_READ },
+      },
+      {
+        label: "Deudores diversos",
+        path: "/facturas/deudores-diversos",
+        requirement: { permission: DIVERSE_DEBTORS_READ },
+      },
+      {
+        label: "Gastos Deudores Diversos",
+        path: "/facturas/gastos-deudores-diversos",
+        requirement: { permission: DIVERSE_DEBTORS_READ },
+      },
+      {
+        label: "Solicitud de gastos",
+        path: "/facturas/solicitudes-gastos",
+        requirement: { permission: EXPENSE_REQUESTS_READ },
+      },
+      {
+        label: "Cajas chicas",
+        path: "/facturas/cajas-chicas",
+        requirement: { permission: PETTY_CASH_READ },
+      },
+      {
+        label: "Configuración de gastos",
+        path: "/facturas/configuraciones-gastos",
+        requirement: { permission: EXPENSE_CONFIGS_READ },
+      },
+      {
+        label: "Programación de pagos",
+        path: "/facturas/programacion-pagos",
         requirement: { permission: GENERAL_EXPENSES_READ },
       },
       {
@@ -190,6 +279,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: "/catalogos/opciones-contables",
     icon: <Calculator size={ICON_SIZE} />,
     subItems: [
+      { label: "Agrupamiento de sucursales", path: "/catalogos/agrupamientos-sucursales", requirement: { permission: CATALOG_BRANCH_GROUPINGS_READ } },
       { label: "Prorrateos", path: "/catalogos/prorrateos", requirement: { permission: CATALOG_APPORTIONMENTS_READ } },
       { label: "Tipos de Transacción", path: "/catalogos/tipos-transaccion", requirement: { permission: CATALOG_TRANSACTION_TYPES_READ } },
       { label: "Pólizas Sistema", path: "/catalogos/polizas-sistema", requirement: { permission: CATALOG_SYSTEM_POLICIES_READ } },
@@ -207,6 +297,7 @@ export const NAV_ITEMS: NavItem[] = [
       { label: "Proveedores de reparaciones", path: "/catalogos/proveedores-reparaciones", requirement: { permission: CATALOG_REPAIR_SUPPLIERS_READ } },
       { label: "Zonas", path: "/catalogos/zonas", requirement: { permission: CATALOG_ZONES_READ } },
       { label: "Sucursales", path: "/catalogos/sucursales", requirement: { permission: CATALOG_BRANCHES_READ } },
+      { label: "Vehículos", path: "/catalogos/vehiculos", requirement: { permission: CATALOG_VEHICLES_READ } },
       { label: "Cajas", path: "/catalogos/cajas", requirement: { permission: CATALOG_CASH_REGISTERS_READ } },
       { label: "Proveedores", path: "/catalogos/proveedores", requirement: { permission: CATALOG_SUPPLIERS_READ } },
       { label: "Mensajes", path: "/catalogos/mensajes", requirement: { permission: CATALOG_MESSAGES_READ } },
@@ -218,5 +309,23 @@ export const NAV_ITEMS: NavItem[] = [
       { label: "Usuarios", path: "/catalogos/usuarios", requirement: { permission: CATALOG_USERS_READ } },
       { label: "Vendedores", path: "/catalogos/vendedores", requirement: { permission: CATALOG_SELLERS_READ } },
     ],
+  },
+  {
+    label: "Reportería",
+    path: "/reporteria",
+    icon: <BarChart3 size={ICON_SIZE} />,
+    subItems: [
+      {
+        label: "Dashboard Ejecutivo",
+        path: "/reporteria/dashboard-ejecutivo",
+        requirement: { permission: REPORTS_READ },
+      },
+    ],
+  },
+  {
+    label: "Soporte técnico",
+    path: "https://docs.google.com/forms/d/e/1FAIpQLSdXU7YMTEM_upfKetX4Gpl8N127UtDld1YYxvG9pSArhz4Sfg/viewform",
+    icon: <LifeBuoy size={ICON_SIZE} />,
+    requirement: { allowAuthenticated: true },
   },
 ];

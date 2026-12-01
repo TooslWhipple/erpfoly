@@ -1,11 +1,7 @@
 import { useState } from "react";
 import { useRouter } from "next/router";
-import {
-	authService,
-	type RequestPasswordRecoveryRequest,
-} from "@/services/auth.service";
-import { parseLoginIdentifier } from "@/utils/login-identifier";
-import { getIdentifierValidationError } from "@/utils/auth-credentials";
+import { authService } from "@/services/auth.service";
+import { getCellphoneValidationError } from "@/utils/auth-credentials";
 
 export function usePasswordRecovery() {
 	const router = useRouter();
@@ -14,23 +10,37 @@ export function usePasswordRecovery() {
 
 	const clearError = () => setError(null);
 
-	const requestRecovery = async (identifier: string) => {
-		const trimmed = identifier.trim();
-		const identifierError = getIdentifierValidationError(trimmed);
-		if (!trimmed || identifierError) {
-			setError(identifierError ?? "Ingresa tu número de celular");
+	const requestRecovery = async (cellphone: string) => {
+		const trimmed = cellphone.trim();
+		const cellphoneError = getCellphoneValidationError(trimmed);
+		if (!trimmed || cellphoneError) {
+			setError(cellphoneError ?? "Ingresa tu número de celular");
 			return;
 		}
 
 		setIsLoading(true);
 		setError(null);
 
-		const parsed = parseLoginIdentifier(trimmed);
-		const payload: RequestPasswordRecoveryRequest = parsed.cellphone
-			? { cellphone: parsed.cellphone }
-			: { username: parsed.username ?? trimmed };
+		const result = await authService.requestPasswordRecovery({ cellphone: trimmed });
 
-		const result = await authService.requestPasswordRecovery(payload);
+		if (result.error) {
+			setError(result.error.message);
+			setIsLoading(false);
+			return;
+		}
+
+		await router.push({
+			pathname: "/login/recover/verify",
+			query: { cellphone: trimmed },
+		});
+		setIsLoading(false);
+	};
+
+	const verifyRecovery = async (cellphone: string, otp: string) => {
+		setIsLoading(true);
+		setError(null);
+
+		const result = await authService.verifyPasswordRecovery({ cellphone, otp });
 
 		if (result.error) {
 			setError(result.error.message);
@@ -42,10 +52,23 @@ export function usePasswordRecovery() {
 		setIsLoading(false);
 	};
 
+	/** Reenvía el código; devuelve si la petición se aceptó. */
+	const resendRecoveryCode = async (cellphone: string): Promise<boolean> => {
+		setError(null);
+		const result = await authService.requestPasswordRecovery({ cellphone });
+		if (result.error) {
+			setError(result.error.message);
+			return false;
+		}
+		return true;
+	};
+
 	return {
 		isLoading,
 		error,
 		clearError,
 		requestRecovery,
+		verifyRecovery,
+		resendRecoveryCode,
 	};
 }

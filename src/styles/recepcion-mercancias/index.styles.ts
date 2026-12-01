@@ -20,6 +20,8 @@ export {
   StyledTableRow,
   StyledTableCell,
   ArticleNameCell,
+  SkuCell,
+  NumericCell,
   AddInvoiceButton,
   InvoiceCard,
   InvoiceCardInfo,
@@ -28,5 +30,7 @@ export {
   InvoiceCardAmount,
   InvoiceTotalCard,
   InvoiceAmountAlert,
+  InvoiceGuidePanel,
+  InvoiceGuideLine,
   Table,
 } from "./nuevo.styles";

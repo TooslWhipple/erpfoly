@@ -1,8 +1,11 @@
 import type { User } from "@/store/useAuthStore";
 import { shouldBypassAccessControl } from "@/lib/accessControl";
+import { clearExplicitLogoutFlag } from "@/lib/authSession";
 import { ROLE_CODES } from "@/constants/role-codes";
 import {
   CASH_REGISTERS_READ,
+  DELIVERY_HANDOVER_READ,
+  DELIVERY_HOLD_READ,
   CATALOG_BRANCHES_CREATE,
   CATALOG_BRANCHES_READ,
   CATALOG_CASH_REGISTERS_READ,
@@ -34,12 +37,17 @@ import {
   CATALOG_USERS_CREATE,
   CATALOG_USERS_READ,
   CATALOG_USERS_UPDATE,
+  CATALOG_VEHICLES_CREATE,
+  CATALOG_VEHICLES_READ,
+  CATALOG_VEHICLES_UPDATE,
   CATALOG_ZONES_READ,
+  CATALOG_BRANCH_GROUPINGS_READ,
   CATALOG_APPORTIONMENTS_READ,
   CREDIT_APPLICATIONS_READ,
   CREDIT_APPLICATIONS_UPDATE,
   CUSTOMER_COLLECTION_READ,
   CUSTOMER_DELINQUENCY_READ,
+  CUSTOMER_DELINQUENCY_LISTS_READ,
   CUSTOMER_SUPPORT_READ,
   CUSTOMERS_CREATE,
   CUSTOMERS_READ,
@@ -50,6 +58,8 @@ import {
   INVENTORY_LIQUIDATIONS_READ,
   INVENTORY_READ,
   RECOVERY_SHEETS_READ,
+  PHYSICAL_INVENTORY_READ,
+  PHYSICAL_INVENTORY_CREATE,
   MERCHANDISE_RECEPTION_CREATE,
   MERCHANDISE_RECEPTION_READ,
   COSTEOS_READ,
@@ -58,17 +68,27 @@ import {
   GENERAL_EXPENSES_READ,
   GENERAL_EXPENSES_CREATE,
   GENERAL_EXPENSES_UPDATE,
+  INTERNAL_PAYABLE_CATEGORIES_READ,
+  DIVERSE_DEBTORS_READ,
+  EXPENSE_REQUESTS_CREATE,
+  EXPENSE_REQUESTS_READ,
+  PETTY_CASH_CREATE,
+  PETTY_CASH_READ,
+  EXPENSE_CONFIGS_READ,
   SUPPLIER_PAYABLES_READ,
   MERCHANDISE_RECEPTION_DISCREPANCIES_READ,
+  NEW_ORDER_READ,
   ORDERS_CREATE,
   ORDERS_READ,
   TRASPASOS_CREATE,
+  TRASPASOS_EDIT,
+  TRASPASOS_INCIDENTS_READ,
   TRASPASOS_READ,
-  TRASPASOS_UPDATE,
   ROUTES_READ,
   SALES_READ,
   SALES_CREATE,
   QUOTATIONS_READ,
+  REPORTS_READ,
   type PermissionCode,
 } from "@/lib/permissions";
 
@@ -77,6 +97,7 @@ export const PUBLIC_ROUTES = [
 	"/login/validate-otp",
 	"/login/change-password",
 	"/login/recover",
+	"/login/recover/verify",
 	"/login/recover/sent",
 ] as const;
 export const CHANGE_PASSWORD_ROUTE = "/login/change-password";
@@ -102,6 +123,8 @@ export const routeAccessRules: RouteAccessRule[] = [
   { pattern: /^\/$/, ...AUTHENTICATED_ONLY },
   { pattern: /^\/403$/, ...AUTHENTICATED_ONLY },
 
+  { pattern: /^\/reporteria(\/.*)?$/, permission: REPORTS_READ },
+
   { pattern: /^\/solicitudes-credito\/[^/]+\/revision$/, permission: CREDIT_APPLICATIONS_UPDATE },
   { pattern: /^\/solicitudes-credito(\/.*)?$/, permission: CREDIT_APPLICATIONS_READ },
 
@@ -113,17 +136,24 @@ export const routeAccessRules: RouteAccessRule[] = [
 
   { pattern: /^\/cajas(\/.*)?$/, permission: CASH_REGISTERS_READ },
 
+  { pattern: /^\/entregas\/resguardos(\/.*)?$/, permission: DELIVERY_HOLD_READ },
+  { pattern: /^\/entregas(\/.*)?$/, permission: DELIVERY_HANDOVER_READ },
+
   { pattern: /^\/clientes\/cobranza(\/.*)?$/, permission: CUSTOMER_COLLECTION_READ },
-  { pattern: /^\/clientes\/morosidad(\/.*)?$/, permission: CUSTOMER_DELINQUENCY_READ },
+  {
+    pattern: /^\/clientes\/morosidad(\/.*)?$/,
+    anyPermissions: [CUSTOMER_DELINQUENCY_READ, CUSTOMER_DELINQUENCY_LISTS_READ],
+  },
   { pattern: /^\/clientes\/nuevo$/, permission: CUSTOMERS_CREATE },
   { pattern: /^\/clientes\/[^/]+\/editar$/, permission: CUSTOMERS_UPDATE },
   { pattern: /^\/clientes(\/.*)?$/, permission: CUSTOMERS_READ },
 
-  { pattern: /^\/traspasos\/nuevo\/confirmar$/, permission: TRASPASOS_UPDATE },
+  { pattern: /^\/traspasos\/incidencias$/, permission: TRASPASOS_INCIDENTS_READ },
+  { pattern: /^\/traspasos\/nuevo\/confirmar$/, permission: TRASPASOS_CREATE },
   { pattern: /^\/traspasos\/nuevo$/, permission: TRASPASOS_CREATE },
-  { pattern: /^\/traspasos\/[^/]+\/editar$/, permission: TRASPASOS_UPDATE },
+  { pattern: /^\/traspasos\/[^/]+\/editar$/, permission: TRASPASOS_EDIT },
   { pattern: /^\/traspasos(\/.*)?$/, permission: TRASPASOS_READ },
-  { pattern: /^\/pedidos\/nuevo$/, permission: ORDERS_CREATE },
+  { pattern: /^\/pedidos\/nuevo$/, anyPermissions: [ORDERS_CREATE, NEW_ORDER_READ] },
   { pattern: /^\/pedidos(\/.*)?$/, permission: ORDERS_READ },
 
   { pattern: /^\/solicitudes-descuento\/nuevo$/, permission: DISCOUNT_REQUESTS_CREATE },
@@ -132,8 +162,20 @@ export const routeAccessRules: RouteAccessRule[] = [
 
   { pattern: /^\/inventario\/mercancia-danada(\/.*)?$/, permission: DAMAGED_INVENTORY_READ },
   {
+    pattern: /^\/inventario\/devoluciones-proveedor(\/.*)?$/,
+    permission: DAMAGED_INVENTORY_READ,
+  },
+  {
     pattern: /^\/inventario\/hojas-recuperacion(\/.*)?$/,
     permission: RECOVERY_SHEETS_READ,
+  },
+  {
+    pattern: /^\/inventario-fisico\/nuevo(\/.*)?$/,
+    permission: PHYSICAL_INVENTORY_CREATE,
+  },
+  {
+    pattern: /^\/inventario-fisico(\/.*)?$/,
+    permission: PHYSICAL_INVENTORY_READ,
   },
   { pattern: /^\/inventario\/liquidaciones(\/.*)?$/, permission: INVENTORY_LIQUIDATIONS_READ },
   { pattern: /^\/inventario(\/.*)?$/, permission: INVENTORY_READ },
@@ -147,6 +189,15 @@ export const routeAccessRules: RouteAccessRule[] = [
   { pattern: /^\/facturas\/gastos-generales\/nuevo$/, permission: GENERAL_EXPENSES_CREATE },
   { pattern: /^\/facturas\/gastos-generales\/[^/]+$/, permission: GENERAL_EXPENSES_UPDATE },
   { pattern: /^\/facturas\/gastos-generales(\/.*)?$/, permission: GENERAL_EXPENSES_READ },
+  { pattern: /^\/facturas\/categorias-gastos(\/.*)?$/, permission: INTERNAL_PAYABLE_CATEGORIES_READ },
+  { pattern: /^\/facturas\/deudores-diversos(\/.*)?$/, permission: DIVERSE_DEBTORS_READ },
+  { pattern: /^\/facturas\/gastos-deudores-diversos(\/.*)?$/, permission: DIVERSE_DEBTORS_READ },
+  { pattern: /^\/facturas\/solicitudes-gastos\/nuevo$/, permission: EXPENSE_REQUESTS_CREATE },
+  { pattern: /^\/facturas\/solicitudes-gastos(\/.*)?$/, permission: EXPENSE_REQUESTS_READ },
+  { pattern: /^\/facturas\/cajas-chicas\/nuevo$/, permission: PETTY_CASH_CREATE },
+  { pattern: /^\/facturas\/cajas-chicas(\/.*)?$/, permission: PETTY_CASH_READ },
+  { pattern: /^\/facturas\/configuraciones-gastos(\/.*)?$/, permission: EXPENSE_CONFIGS_READ },
+  { pattern: /^\/facturas\/programacion-pagos(\/.*)?$/, permission: GENERAL_EXPENSES_READ },
   { pattern: /^\/facturas\/proveedores(\/.*)?$/, permission: SUPPLIER_PAYABLES_READ },
   {
     pattern: /^\/facturas\/discrepancias(\/.*)?$/,
@@ -158,7 +209,7 @@ export const routeAccessRules: RouteAccessRule[] = [
   { pattern: /^\/rutas(\/.*)?$/, permission: ROUTES_READ },
 
   { pattern: /^\/catalogos\/productos\/nuevo$/, permission: CATALOG_PRODUCTS_CREATE },
-  { pattern: /^\/catalogos\/productos\/[^/]+$/, permission: CATALOG_PRODUCTS_UPDATE },
+  { pattern: /^\/catalogos\/productos\/[^/]+$/, anyPermissions: [CATALOG_PRODUCTS_READ, CATALOG_PRODUCTS_UPDATE] },
   { pattern: /^\/catalogos\/productos(\/.*)?$/, permission: CATALOG_PRODUCTS_READ },
   { pattern: /^\/catalogos\/departamentos\/nuevo$/, permission: CATALOG_DEPARTMENTS_CREATE },
   { pattern: /^\/catalogos\/departamentos\/[^/]+$/, anyPermissions: [CATALOG_DEPARTMENTS_READ, CATALOG_DEPARTMENTS_UPDATE] },
@@ -167,6 +218,7 @@ export const routeAccessRules: RouteAccessRule[] = [
   { pattern: /^\/catalogos\/promociones\/[^/]+$/, permission: CATALOG_PROMOTIONS_UPDATE },
   { pattern: /^\/catalogos\/promociones(\/.*)?$/, permission: CATALOG_PROMOTIONS_READ },
   { pattern: /^\/catalogos\/zonas(\/.*)?$/, permission: CATALOG_ZONES_READ },
+  { pattern: /^\/catalogos\/agrupamientos-sucursales(\/.*)?$/, permission: CATALOG_BRANCH_GROUPINGS_READ },
   { pattern: /^\/catalogos\/prorrateos(\/.*)?$/, permission: CATALOG_APPORTIONMENTS_READ },
   { pattern: /^\/catalogos\/sucursales\/nuevo$/, permission: CATALOG_BRANCHES_CREATE },
   { pattern: /^\/catalogos\/sucursales\/[^/]+$/, permission: CATALOG_BRANCHES_READ },
@@ -177,6 +229,9 @@ export const routeAccessRules: RouteAccessRule[] = [
   { pattern: /^\/catalogos\/proveedores\/[^/]+$/, permission: CATALOG_SUPPLIERS_READ },
   { pattern: /^\/catalogos\/proveedores(\/.*)?$/, permission: CATALOG_SUPPLIERS_READ },
   { pattern: /^\/catalogos\/proveedores-reparaciones(\/.*)?$/, permission: CATALOG_REPAIR_SUPPLIERS_READ },
+  { pattern: /^\/catalogos\/vehiculos\/nuevo$/, permission: CATALOG_VEHICLES_CREATE },
+  { pattern: /^\/catalogos\/vehiculos\/[^/]+$/, anyPermissions: [CATALOG_VEHICLES_READ, CATALOG_VEHICLES_UPDATE] },
+  { pattern: /^\/catalogos\/vehiculos(\/.*)?$/, permission: CATALOG_VEHICLES_READ },
   { pattern: /^\/catalogos\/usuarios\/nuevo$/, permission: CATALOG_USERS_CREATE },
   { pattern: /^\/catalogos\/usuarios\/[^/]+$/, permission: CATALOG_USERS_UPDATE },
   { pattern: /^\/catalogos\/usuarios(\/.*)?$/, permission: CATALOG_USERS_READ },
@@ -207,6 +262,13 @@ export const authorizedHomeOptions: Array<{ path: string; requirement: AccessReq
   { path: "/facturas", requirement: { permission: PAYABLE_INVOICES_READ } },
   { path: "/facturas/solicitudes", requirement: { permission: INVOICE_REQUESTS_READ } },
   { path: "/facturas/gastos-generales", requirement: { permission: GENERAL_EXPENSES_READ } },
+  { path: "/facturas/categorias-gastos", requirement: { permission: INTERNAL_PAYABLE_CATEGORIES_READ } },
+  { path: "/facturas/deudores-diversos", requirement: { permission: DIVERSE_DEBTORS_READ } },
+  { path: "/facturas/gastos-deudores-diversos", requirement: { permission: DIVERSE_DEBTORS_READ } },
+  { path: "/facturas/solicitudes-gastos", requirement: { permission: EXPENSE_REQUESTS_READ } },
+  { path: "/facturas/cajas-chicas", requirement: { permission: PETTY_CASH_READ } },
+  { path: "/facturas/configuraciones-gastos", requirement: { permission: EXPENSE_CONFIGS_READ } },
+  { path: "/facturas/programacion-pagos", requirement: { permission: GENERAL_EXPENSES_READ } },
   { path: "/facturas/proveedores", requirement: { permission: SUPPLIER_PAYABLES_READ } },
   {
     path: "/facturas/discrepancias",
@@ -214,8 +276,15 @@ export const authorizedHomeOptions: Array<{ path: string; requirement: AccessReq
   },
   { path: "/atencion-cliente", requirement: { permission: CUSTOMER_SUPPORT_READ } },
   { path: "/rutas", requirement: { permission: ROUTES_READ } },
+  { path: "/entregas", requirement: { permission: DELIVERY_HANDOVER_READ } },
+  { path: "/entregas/resguardos", requirement: { permission: DELIVERY_HOLD_READ } },
+  { path: "/traspasos/incidencias", requirement: { permission: TRASPASOS_INCIDENTS_READ } },
   { path: "/catalogos/productos", requirement: { permission: CATALOG_PRODUCTS_READ } },
   { path: "/catalogos/roles", requirement: { permission: CATALOG_ROLES_READ } },
+  {
+    path: "/clientes/morosidad",
+    requirement: { anyPermissions: [CUSTOMER_DELINQUENCY_READ, CUSTOMER_DELINQUENCY_LISTS_READ] },
+  },
 ];
 
 export function normalizePathname(pathname: string): string {
@@ -225,6 +294,12 @@ export function normalizePathname(pathname: string): string {
 }
 
 export function isPublicRoute(pathname: string): boolean {
+  const normalizedPath = normalizePathname(pathname);
+  return PUBLIC_ROUTES.some((route) => normalizedPath === route);
+}
+
+/** Login/recovery routes that authenticated users should leave. */
+export function isAuthEntryPublicRoute(pathname: string): boolean {
   const normalizedPath = normalizePathname(pathname);
   return PUBLIC_ROUTES.some((route) => normalizedPath === route);
 }
@@ -303,4 +378,26 @@ export function getFirstAllowedRoute(user: User | null): string {
   );
 
   return firstAllowed?.path ?? FORBIDDEN_ROUTE;
+}
+
+export function resolvePostLoginPath(
+  user: User | null,
+  intendedPath?: string,
+): string {
+  clearExplicitLogoutFlag();
+  if (!user) return "/login";
+
+  const intended = intendedPath?.trim()
+    ? normalizePathname(intendedPath)
+    : "";
+  if (
+    intended &&
+    intended !== "/" &&
+    !isPublicRoute(intended) &&
+    canAccessPath(intended, user)
+  ) {
+    return intended;
+  }
+
+  return getFirstAllowedRoute(user);
 }

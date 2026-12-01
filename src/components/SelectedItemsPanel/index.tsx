@@ -10,10 +10,15 @@ interface SelectedItemsPanelProps {
   items: SelectedOrderItemType[];
   onQuantityChange: (productId: number, quantity: number) => void;
   onRemove: (productId: number) => void;
-  onContinue: () => void;
+  /** Without it the panel is read-only: no continue button. */
+  onContinue?: () => void;
   continueLabel?: string;
   hidePrices?: boolean;
   disabled?: boolean;
+  /** Error por renglón (p. ej. capacidad del destino); el nivel warning no se pinta aquí. */
+  getItemFeedback?: (
+    item: SelectedOrderItemType,
+  ) => { level: 'error' | 'warning'; message: string } | null;
 }
 
 function formatCurrency(value: number): string {
@@ -32,6 +37,7 @@ export default function SelectedItemsPanel({
   continueLabel = "Continuar",
   hidePrices = false,
   disabled = false,
+  getItemFeedback,
 }: SelectedItemsPanelProps) {
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
   const totalPrice = items.reduce((sum, item) => sum + item.totalPrice, 0);
@@ -58,29 +64,34 @@ export default function SelectedItemsPanel({
               onQuantityChange={onQuantityChange}
               onRemove={onRemove}
               hidePrices={hidePrices}
+              feedback={getItemFeedback?.(item)}
             />
           ))
         }
       </Stack>
 
-      <Divider />
+      {onContinue && (
+        <>
+          <Divider />
 
-      <ContinueButtonArea>
-        <Button
-          fullWidth
-          variant="contained"
-          color="primary"
-          disabled={items.length === 0 || disabled}
-          onClick={onContinue}
-          sx={{ textTransform: 'none' }}>
-          <Stack width="100%" direction="row" justifyContent="space-between" alignItems="center">
-            <Typography variant='body1' fontWeight={500}>{continueLabel}</Typography>
-            {!hidePrices && (
-              <Typography variant='body1' fontWeight={500} style={{ opacity: 0.6 }}>{formatCurrency(totalPrice)}</Typography>
-            )}
-          </Stack>
-        </Button>
-      </ContinueButtonArea>
+          <ContinueButtonArea>
+            <Button
+              fullWidth
+              variant="contained"
+              color="primary"
+              disabled={items.length === 0 || disabled}
+              onClick={onContinue}
+              sx={{ textTransform: 'none' }}>
+              <Stack width="100%" direction="row" justifyContent="space-between" alignItems="center">
+                <Typography variant='body1' fontWeight={500}>{continueLabel}</Typography>
+                {!hidePrices && (
+                  <Typography variant='body1' fontWeight={500} style={{ opacity: 0.6 }}>{formatCurrency(totalPrice)}</Typography>
+                )}
+              </Stack>
+            </Button>
+          </ContinueButtonArea>
+        </>
+      )}
     </PanelContainer >
   );
 }

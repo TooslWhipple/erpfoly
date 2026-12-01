@@ -21,6 +21,12 @@ export interface UserListItem {
     branches: string[];
     cashRegisterId: number | null;
     cashRegisterName: string | null;
+    diverseDebtorId?: number | null;
+    diverseDebtor?: {
+        id: number;
+        employeeNumber: string;
+        fullName: string;
+    } | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -37,7 +43,14 @@ export interface UserDetail {
     branches?: BranchItem[];
     branchIds: number[];
     requiresOtp: boolean;
+    diverseDebtorId?: number | null;
+    diverseDebtor?: {
+        id: number;
+        employeeNumber: string;
+        fullName: string;
+    } | null;
     driverDetails?: UserDriverDetails;
+    collectorDetails?: UserCollectorDetails | null;
 }
 
 export interface UserAddressDetails {
@@ -46,6 +59,10 @@ export interface UserAddressDetails {
     street: string;
     externalNumber: string | null;
     internalNumber: string | null;
+}
+
+export interface UserCollectorDetails {
+    maxNegotiationPercent: number;
 }
 
 export interface UserDriverDetails {
@@ -94,6 +111,10 @@ export interface UserDriverDetailsPayload {
     };
 }
 
+export interface UserCollectorDetailsPayload {
+    maxNegotiationPercent: number;
+}
+
 export interface CreateUserPayload {
     firstName: string;
     lastName: string;
@@ -103,19 +124,32 @@ export interface CreateUserPayload {
     roleId: number;
     branchIds: number[];
     requiresOtp?: boolean;
+    diverseDebtorId?: number | null;
     driverDetails?: UserDriverDetailsPayload;
+    collectorDetails?: UserCollectorDetailsPayload;
 }
 
+/**
+ * Generic edit (`PATCH /users/:id`). Role, cellphone and OTP requirement are not
+ * accepted here: they go through `updateUserRole`, `updateUserCellphone` and
+ * `updateUserOtpRequirement`. `driverDetails` applies to the user's CURRENT role.
+ */
 export interface UpdateUserPayload {
     firstName?: string;
     lastName?: string;
     username?: string;
-    cellphone?: string;
-    email?: string;
-    roleId?: number;
     branchIds?: number[];
-    requiresOtp?: boolean;
+    diverseDebtorId?: number | null;
     driverDetails?: UserDriverDetailsPayload;
+    collectorDetails?: UserCollectorDetailsPayload;
+}
+
+export interface UpdateUserRolePayload {
+    roleId: number;
+    /** Required when the target role is a driver role. */
+    driverDetails?: UserDriverDetailsPayload;
+    /** Required when the target role is Cobranza externa. */
+    collectorDetails?: UserCollectorDetailsPayload;
 }
 
 // ============================================================================
@@ -155,7 +189,9 @@ export async function createUser(
         roleId: payload.roleId,
         branchIds: payload.branchIds,
         ...(payload.requiresOtp !== undefined ? { requiresOtp: payload.requiresOtp } : {}),
+        ...(payload.diverseDebtorId !== undefined ? { diverseDebtorId: payload.diverseDebtorId } : {}),
         ...(payload.driverDetails ? { driverDetails: payload.driverDetails } : {}),
+        ...(payload.collectorDetails ? { collectorDetails: payload.collectorDetails } : {}),
     };
     return post<ApiSuccessPayload>(BASE, body);
 }
@@ -168,13 +204,38 @@ export async function updateUser(
     if (payload.firstName !== undefined) body.firstName = payload.firstName;
     if (payload.lastName !== undefined) body.lastName = payload.lastName;
     if (payload.username !== undefined) body.username = payload.username;
-    if (payload.cellphone !== undefined) body.cellphone = payload.cellphone;
-    if (payload.email !== undefined) body.email = payload.email;
-    if (payload.roleId !== undefined) body.roleId = payload.roleId;
     if (payload.branchIds !== undefined) body.branchIds = payload.branchIds;
-    if (payload.requiresOtp !== undefined) body.requiresOtp = payload.requiresOtp;
+    if (payload.diverseDebtorId !== undefined) body.diverseDebtorId = payload.diverseDebtorId;
     if (payload.driverDetails !== undefined) body.driverDetails = payload.driverDetails;
+    if (payload.collectorDetails !== undefined) body.collectorDetails = payload.collectorDetails;
     return patch<ApiSuccessPayload>(`${BASE}/${id}`, body);
+}
+
+/** Changes the role; the affected user's active sessions are invalidated. */
+export async function updateUserRole(
+    id: number,
+    payload: UpdateUserRolePayload
+): Promise<ApiResult<ApiSuccessPayload>> {
+    return patch<ApiSuccessPayload>(`${BASE}/${id}/role`, {
+        roleId: payload.roleId,
+        ...(payload.driverDetails ? { driverDetails: payload.driverDetails } : {}),
+        ...(payload.collectorDetails ? { collectorDetails: payload.collectorDetails } : {}),
+    });
+}
+
+/** Changes the cellphone; the previous number is notified by WhatsApp. */
+export async function updateUserCellphone(
+    id: number,
+    cellphone: string
+): Promise<ApiResult<ApiSuccessPayload>> {
+    return patch<ApiSuccessPayload>(`${BASE}/${id}/cellphone`, { cellphone });
+}
+
+export async function updateUserOtpRequirement(
+    id: number,
+    requiresOtp: boolean
+): Promise<ApiResult<ApiSuccessPayload>> {
+    return patch<ApiSuccessPayload>(`${BASE}/${id}/otp-requirement`, { requiresOtp });
 }
 
 export async function deleteUser(id: number): Promise<ApiResult<{ id: number; message: string }>> {

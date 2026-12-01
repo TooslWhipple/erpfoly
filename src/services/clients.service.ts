@@ -1,17 +1,39 @@
-import { get, patch, post } from "@/lib/axios";
-import type { ApiResult, ApiSuccessPayload, PaginatedRowsResponse } from "@/lib/axios";
+import axios from "axios";
+import { api, get, patch, post } from "@/lib/axios";
+import type {
+  ApiResult,
+  ApiSuccessPayload,
+  AxiosConfigWithSkipToast,
+  PaginatedRowsResponse,
+} from "@/lib/axios";
 import { buildListUrl } from "@/lib/apiHelpers";
 import type {
   ClientCollectionActivity,
   ClientCollectionActivityType,
   ClientDetailHeader,
+  ClientDeactivationReason,
   CreateClientCollectionActivityPayload,
+  DeactivateClientPayload,
 } from "@/types/clientes.types";
+import type {
+  CancelClientPurchasePayload,
+  SaleCancelReason,
+} from "@/types/cancelPurchase.types";
+import type { ClientPurchaseDetailApi } from "@/types/clientPurchase.types";
+import { dataUrlToFile } from "@/utils/creditApplicationIntake";
 import type { CreditApplicationFormPayload } from "@/types/credit-application-form.types";
+import type { DocumentFileReference } from "@/types/document-file.types";
+import {
+  collectRemovedFileIds,
+  getClientDocumentationLists,
+  toDocumentFileReferencePayload,
+} from "@/utils/credit-application-documents";
 
-export type ClientStatus = "active" | "inactive" | "blocked";
+export type ClientStatus = "active" | "blocked" | "cesado" | "cancelado";
 
 export type ClientCreditStatus = "ACTIVE" | "MOROSO";
+
+export type ClientType = "CASH" | "CREDIT";
 
 export type ClientInformationSection =
   | "basic"
@@ -31,6 +53,7 @@ export interface ClientAddressItem {
   externalNumber: string | null;
   internalNumber: string | null;
   postalCode: string | null;
+  neighborhoodFullCode: string;
   neighborhoodName: string;
   latitude?: string | null;
   longitude?: string | null;
@@ -45,7 +68,10 @@ export interface Client {
   phoneNumber: string | null;
   email: string | null;
   status: string | null;
+  clientType: ClientType;
   creditStatus: ClientCreditStatus | null;
+  creditAvailable?: number | null;
+  biometricsPending?: boolean;
   addresses: ClientAddressItem[];
   primaryAddressFormatted: string | null;
   rfc?: string | null;
@@ -59,12 +85,17 @@ export interface Client {
   invoiceWhatsappNumber?: string | null;
 }
 
+export type ClientSortField = "fullName" | "id";
+export type ClientSortOrder = "asc" | "desc";
+
 export interface GetClientsParams {
   page: number;
   limit: number;
   search?: string;
   status?: ClientStatus;
   client_id?: number;
+  sortField?: ClientSortField;
+  sortOrder?: ClientSortOrder;
 }
 
 export type GetClientsResponse = PaginatedRowsResponse<Client>;
@@ -79,8 +110,8 @@ export type ClientInformationSectionResponse = {
 type ClientDocumentUploadResponse = {
   success: true;
   message: string;
-  filePath: string;
-  fileUrl: string;
+  documentId: number;
+  file: DocumentFileReference;
   documentTypeCode: string;
 };
 
@@ -96,6 +127,71 @@ export async function getClientDetail(
   clientId: number
 ): Promise<ApiResult<ClientDetailHeader>> {
   return get<ClientDetailHeader>(`${BASE}/${clientId}/detail`);
+}
+
+export interface EnrollClientBiometricsPayload {
+  ineFrontImage: string;
+  ineBackImage: string;
+  selfieImage: string;
+  ineExecutionId?: string | null;
+  livenessExecutionId?: string | null;
+}
+
+export interface EnrollClientBiometricsResponse {
+  success: true;
+  message: string;
+  ocrStatus: "SUCCESS" | "FAILED";
+  faceMatch: {
+    status: "SUCCESS";
+    score: number;
+  };
+  biometricsEnrolled: true;
+}
+
+const ENROLL_BIOMETRICS_TIMEOUT_MS = 120_000;
+
+export async function enrollClientBiometrics(
+  clientId: number,
+  payload: EnrollClientBiometricsPayload,
+): Promise<EnrollClientBiometricsResponse> {
+  const ineFront = payload.ineFrontImage.trim();
+  const ineBack = payload.ineBackImage.trim();
+  const faceCapture = payload.selfieImage.trim();
+  if (!ineFront || !ineBack || !faceCapture) {
+    throw new Error(
+      "Faltan la INE y la selfie para actualizar la biometría del cliente.",
+    );
+  }
+
+  const formData = new FormData();
+  const ineExecutionId = payload.ineExecutionId?.trim();
+  if (ineExecutionId) {
+    formData.append("ineExecutionId", ineExecutionId);
+  }
+  const livenessExecutionId = payload.livenessExecutionId?.trim();
+  if (livenessExecutionId) {
+    formData.append("livenessExecutionId", livenessExecutionId);
+  }
+  formData.append("ineFront", dataUrlToFile(ineFront, "ine-front"));
+  formData.append("ineBack", dataUrlToFile(ineBack, "ine-back"));
+  formData.append("faceCapture", dataUrlToFile(faceCapture, "face-capture"));
+
+  const result = await post<EnrollClientBiometricsResponse>(
+    `${BASE}/${clientId}/biometrics/enroll`,
+    formData,
+    {
+      timeout: ENROLL_BIOMETRICS_TIMEOUT_MS,
+      headers: { "Content-Type": "multipart/form-data" },
+      skipGlobalErrorToast: true,
+    },
+  );
+  if (result.error || !result.data) {
+    throw new Error(
+      result.error?.message
+        ?? "No se pudo actualizar la biometría. Intenta nuevamente.",
+    );
+  }
+  return result.data;
 }
 
 export async function getClientInformationSection(
@@ -281,16 +377,26 @@ export function buildClientSectionPayload(
           ),
         },
       };
-    case "documentation":
+    case "documentation": {
+      const { documentation } = payload;
       return {
         documentation: {
-          incomeProofFiles: payload.documentation.incomeProofFiles,
-          employmentProofLetterFiles:
-            payload.documentation.employmentProofLetterFiles,
-          ineFrontFiles: payload.documentation.ineFrontFiles,
-          ineBackFiles: payload.documentation.ineBackFiles,
+          incomeProofFiles: toDocumentFileReferencePayload(documentation.incomeProofFiles),
+          employmentProofLetterFiles: toDocumentFileReferencePayload(
+            documentation.employmentProofLetterFiles
+          ),
+          ineFrontFiles: toDocumentFileReferencePayload(documentation.ineFrontFiles),
+          ineBackFiles: toDocumentFileReferencePayload(documentation.ineBackFiles),
+          // Solo ids de `ClientDocument`: un respaldo de la solicitud se quita
+          // dejando de enviarlo, nunca por `removeFileIds`.
+          removeFileIds: collectRemovedFileIds(
+            documentation.persistedFileIds,
+            getClientDocumentationLists(documentation),
+            "client"
+          ),
         },
       };
+    }
   }
 }
 
@@ -315,5 +421,111 @@ export async function createClientCollectionActivity(
   return post<ClientCollectionActivity>(
     `${BASE}/${clientId}/collection-activities`,
     payload
+  );
+}
+
+export async function getClientDeactivationReasons(): Promise<
+  ApiResult<ClientDeactivationReason[]>
+> {
+  return get<ClientDeactivationReason[]>(`${BASE}/deactivation-reasons`);
+}
+
+export async function deactivateClient(
+  clientId: number,
+  payload: DeactivateClientPayload
+): Promise<ApiResult<ApiSuccessPayload>> {
+  return post<ApiSuccessPayload>(`${BASE}/${clientId}/deactivate`, payload);
+}
+
+export async function getSaleCancelReasons(): Promise<
+  ApiResult<SaleCancelReason[]>
+> {
+  return get<SaleCancelReason[]>(`${BASE}/sale-cancel-reasons`);
+}
+
+export async function getClientPurchaseDetail(
+  clientId: number,
+  saleId: number
+): Promise<ApiResult<ClientPurchaseDetailApi>> {
+  return get<ClientPurchaseDetailApi>(`${BASE}/${clientId}/purchases/${saleId}`);
+}
+
+export async function cancelClientPurchase(
+  clientId: number,
+  saleId: number,
+  payload: CancelClientPurchasePayload
+): Promise<ApiResult<ApiSuccessPayload>> {
+  return post<ApiSuccessPayload>(
+    `${BASE}/${clientId}/purchases/${saleId}/cancel`,
+    payload
+  );
+}
+
+export interface SendClientAccountStatementWhatsappResult {
+  sentTo: string;
+}
+
+async function blobFromPdfResponse(
+  data: unknown,
+  fallbackMessage: string,
+): Promise<Blob> {
+  if (data instanceof Blob) {
+    const looksJson =
+      data.type.includes("application/json") || data.type.includes("text/plain");
+    if (looksJson) {
+      const text = await data.text();
+      try {
+        const json = JSON.parse(text) as {
+          error?: { message?: string };
+          message?: string;
+        };
+        throw new Error(json.error?.message ?? json.message ?? fallbackMessage);
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new Error(fallbackMessage);
+        }
+        throw error;
+      }
+    }
+    return data.type.includes("pdf")
+      ? data
+      : new Blob([data], { type: "application/pdf" });
+  }
+
+  return new Blob([data as BlobPart], { type: "application/pdf" });
+}
+
+export async function getClientAccountStatementPdf(
+  clientId: number,
+): Promise<Blob> {
+  try {
+    const response = await api.get(`${BASE}/${clientId}/account-statement/pdf`, {
+      responseType: "blob",
+      skipGlobalErrorToast: true,
+    } as AxiosConfigWithSkipToast);
+    return blobFromPdfResponse(
+      response.data,
+      "No se pudo generar el estado de cuenta",
+    );
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+      return blobFromPdfResponse(
+        error.response.data,
+        "No se pudo generar el estado de cuenta",
+      );
+    }
+    throw error instanceof Error
+      ? error
+      : new Error("No se pudo generar el estado de cuenta");
+  }
+}
+
+export async function sendClientAccountStatementWhatsapp(
+  clientId: number,
+): Promise<ApiResult<SendClientAccountStatementWhatsappResult>> {
+  return post<SendClientAccountStatementWhatsappResult>(
+    `${BASE}/${clientId}/account-statement/whatsapp`,
+    undefined,
+    { skipGlobalErrorToast: true },
   );
 }

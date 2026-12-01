@@ -44,12 +44,34 @@ export interface ClientDetailHeader {
   id: number;
   fullName: string;
   curp: string;
+  status: ClientStatus | null;
+  creditBalance: number;
   creditApplicationId: number | null;
   creditLine: {
     authorized: number;
     available: number | null;
     availablePercentage: number | null;
   };
+  biometricsEnrolled: boolean;
+  biometricsPending: boolean;
+}
+
+export type ClientStatus = "active" | "blocked" | "cesado" | "cancelado";
+
+export type ClientDeactivationStatus = "cesado" | "cancelado";
+
+export type ClientType = "CASH" | "CREDIT";
+
+export interface ClientDeactivationReason {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  allowsCustomText: boolean;
+}
+
+export interface DeactivateClientPayload {
+  deactivationStatus: ClientDeactivationStatus;
 }
 
 export type ActivityType = "call" | "message" | "email" | "visit" | "note";

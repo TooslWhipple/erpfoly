@@ -32,7 +32,7 @@ export type ReceptionConfirmVariant =
 
 export interface SendToCostingModalProps {
   open: boolean;
-  onClose: () => void;
+  onClose: () => void | Promise<void>;
   onConfirm: (reason?: string) => void | Promise<void>;
   variant?: ReceptionConfirmVariant;
   totalArticles?: number;
@@ -42,6 +42,7 @@ export interface SendToCostingModalProps {
   loading?: boolean;
   /** When set (0–100), shows print progress instead of action buttons. */
   printProgress?: number | null;
+  printerName?: string;
 }
 
 const VARIANT_COPY: Record<
@@ -79,6 +80,7 @@ export function SendToCostingModal({
   hasQuantityMismatch = false,
   loading = false,
   printProgress = null,
+  printerName,
 }: SendToCostingModalProps) {
   const [reason, setReason] = useState("");
   const copy = VARIANT_COPY[variant];
@@ -94,16 +96,16 @@ export function SendToCostingModal({
     }
   }, [open]);
 
-  const handleClose = () => {
+  const handleClose = async () => {
     if (!disableClose) {
-      onClose();
+      await onClose();
     }
   };
 
-  const handleDialogClose = (_event: object, reason: string) => {
+  const handleDialogClose = async (_event: object, reason: string) => {
     if (disableClose) return;
     if (reason === "backdropClick") return;
-    onClose();
+    await onClose();
   };
 
   const handleConfirm = async () => {
@@ -178,6 +180,12 @@ export function SendToCostingModal({
                   <StatValue>{totalLabels}</StatValue>
                 </StatRow>
               )}
+              {printerName ? (
+                <StatRow>
+                  <StatLabel>Impresora:</StatLabel>
+                  <StatValue>{printerName}</StatValue>
+                </StatRow>
+              ) : null}
             </StatsContainer>
           )}
 

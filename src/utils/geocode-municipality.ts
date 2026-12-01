@@ -1,5 +1,6 @@
 import { googleMapsBrowserApiKey } from "@/config/maps";
 import type { GeoPoint } from "@/types/shipping-costs.types";
+import { geocodeFirstResult } from "@/utils/load-google-maps";
 
 const geocodeCache = new Map<string, GeoPoint>();
 
@@ -20,19 +21,14 @@ export async function geocodeMunicipality(
   }
 
   const address = `${municipalityName}, ${stateName}, México`;
-  const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&region=mx&key=${googleMapsBrowserApiKey}`;
-  const response = await fetch(url);
-  const payload = (await response.json()) as {
-    status: string;
-    results?: Array<{ geometry: { location: { lat: number; lng: number } } }>;
-  };
+  const result = await geocodeFirstResult({ address, region: "mx" });
 
-  if (payload.status !== "OK" || !payload.results?.[0]?.geometry?.location) {
+  if (!result?.geometry?.location) {
     throw new Error(`No se pudo geocodificar ${municipalityName} (${stateName}).`);
   }
 
-  const { lat, lng } = payload.results[0].geometry.location;
-  const point = { lat, lng };
+  const { location } = result.geometry;
+  const point = { lat: location.lat(), lng: location.lng() };
   geocodeCache.set(cacheKey, point);
   return point;
 }

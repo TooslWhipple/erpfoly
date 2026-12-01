@@ -6,6 +6,7 @@ const BASE = "/merchandise-receptions";
 
 export type ReceptionStatusApi =
   | "draft"
+  | "pre_authorized"
   | "pre_captured"
   | "in_costing"
   | "costed"
@@ -23,6 +24,9 @@ export interface ReceptionListItem {
   supplierId: number;
   branchId: number;
   costeoId: number | null;
+  hasShortage?: boolean;
+  inventoryPostedAt?: string | null;
+  originalLabelsIssued?: boolean;
 }
 
 export interface ReceptionDetailItem {
@@ -36,8 +40,18 @@ export interface ReceptionDetailItem {
   name: string;
   quantity: number;
   received: number;
+  orderedQuantity: number;
+  pendingQuantity: number;
+  authorizedQuantity: number;
   branchName: string | null;
   scheduledDeliveryDate: string | null;
+}
+
+export interface ReceptionDetailInvoiceLine {
+  description: string;
+  issuerSku: string | null;
+  quantity: number;
+  unitPrice: number;
 }
 
 export interface ReceptionDetailInvoice {
@@ -47,6 +61,7 @@ export interface ReceptionDetailInvoice {
   paymentType: string;
   origin: string;
   amount: number;
+  lines?: ReceptionDetailInvoiceLine[];
 }
 
 export interface ReceptionDetail extends ReceptionListItem {
@@ -74,6 +89,8 @@ export interface PendingArticleApi {
   orderId: number;
   orderNumber: string;
   quantity: number;
+  orderedQuantity: number;
+  pendingQuantity: number;
   received: number;
   unitCost: number | null;
   scheduledDeliveryDate: string | null;
@@ -102,6 +119,14 @@ export interface CreateReceptionItemPayload {
   received?: number;
 }
 
+export interface UpdateReceptionItemPayload {
+  order_id?: number;
+  order_item_id?: number;
+  product_id: number;
+  quantity?: number;
+  received?: number;
+}
+
 export interface CreateReceptionPayload {
   supplier_id: number;
   branch_id: number;
@@ -118,7 +143,7 @@ export interface UpdateReceptionPayload {
   order_date?: string;
   printed_labels_count?: number;
   notes?: string;
-  items?: CreateReceptionItemPayload[];
+  items?: UpdateReceptionItemPayload[];
   payable_invoice_ids?: number[];
 }
 
@@ -138,6 +163,16 @@ export interface SendToCostingApiResponse {
   costeoId: number;
 }
 
+export interface AvailablePayableInvoiceLine {
+  id: number;
+  description: string;
+  issuerSku: string | null;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  productId: number | null;
+}
+
 export interface AvailablePayableInvoice {
   id: number;
   invoiceNumber: string;
@@ -150,6 +185,7 @@ export interface AvailablePayableInvoice {
   concept: string;
   supplierId: number | null;
   merchandiseReceptionId: number | null;
+  lines?: AvailablePayableInvoiceLine[];
 }
 
 function serializeListParams(
@@ -190,6 +226,22 @@ export async function createReception(
   return post<ReceptionDetail>(BASE, payload);
 }
 
+export interface PreauthorizeReceptionPayload {
+  supplier_id: number;
+  branch_id: number;
+  order_date: string;
+  payable_invoice_ids: number[];
+  notes?: string;
+}
+
+export async function preAuthorizeReception(
+  payload: PreauthorizeReceptionPayload,
+): Promise<ApiResult<ReceptionDetail>> {
+  return post<ReceptionDetail>(`${BASE}/pre-authorize`, payload, {
+    skipGlobalErrorToast: true,
+  });
+}
+
 export async function updateReception(
   id: number,
   payload: UpdateReceptionPayload,
@@ -207,9 +259,18 @@ export async function getSuppliersWithPendingOrders(): Promise<
 
 export async function getPendingArticlesBySupplier(
   supplierId: number,
+  options?: { groupBy?: "product"; excludeReceptionId?: number },
 ): Promise<ApiResult<PendingArticleApi[]>> {
   return get<PendingArticleApi[]>(
     `${BASE}/pending-articles-by-supplier/${supplierId}`,
+    {
+      params: {
+        ...(options?.groupBy ? { groupBy: options.groupBy } : {}),
+        ...(options?.excludeReceptionId != null
+          ? { excludeReceptionId: options.excludeReceptionId }
+          : {}),
+      },
+    },
   );
 }
 

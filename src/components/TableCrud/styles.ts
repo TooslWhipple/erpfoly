@@ -9,39 +9,116 @@ import {
   TableHead,
   TableRow,
   TablePagination,
+  TableSortLabel,
 } from "@mui/material";
 
-export const TableWrapper = styled("div")(({ theme }) => ({
+export const TableWrapper = styled("div", {
+  shouldForwardProp: (prop) => prop !== "fillHeight",
+})<{ fillHeight?: boolean }>(({ theme, fillHeight }) => ({
   width: "100%",
   backgroundColor: theme.palette.app.background.sidebar,
   border: `1px solid ${theme.palette.app.border}`,
   borderRadius: theme.shape.borderRadius,
   overflow: "hidden",
+  ...(fillHeight
+    ? {
+        display: "flex",
+        flexDirection: "column",
+        flex: "1 1 0%",
+        minHeight: 0,
+        height: 0,
+        alignSelf: "stretch",
+      }
+    : {}),
 }));
 
-export const StyledTableContainer = styled(TableContainer)({
+export const StyledTableContainer = styled(TableContainer, {
+  shouldForwardProp: (prop) => prop !== "fillHeight",
+})<{ fillHeight?: boolean }>(({ fillHeight }) => ({
   overflow: "auto",
   position: "relative",
   maxWidth: "100%",
   width: "100%",
   boxShadow: "none",
-});
+  WebkitOverflowScrolling: "touch",
+  ...(fillHeight
+    ? {
+        flex: "1 1 0%",
+        minHeight: 0,
+        overflowY: "auto",
+        overscrollBehavior: "contain",
+      }
+    : {}),
+}));
 
 export const StyledTableHead = styled(TableHead)(({ theme }) => ({
   backgroundColor: theme.palette.app.background.main,
 }));
 
-export const StyledHeaderCell = styled(TableCell)(({ theme }) => ({
+export const StyledHeaderCell = styled(TableCell, {
+  shouldForwardProp: (prop) => prop !== "allowWrap" && prop !== "resizable",
+})<{ allowWrap?: boolean; resizable?: boolean }>(({ theme, allowWrap, resizable }) => ({
   fontWeight: 600,
   fontSize: 14,
   color: theme.palette.text.primary,
   borderBottom: `1px solid ${theme.palette.app.border}`,
   padding: "12px 16px",
-  whiteSpace: "nowrap",
+  whiteSpace: allowWrap ? "normal" : "nowrap",
+  lineHeight: allowWrap ? 1.25 : undefined,
   backgroundColor: theme.palette.app.background.main,
+  ...(resizable
+    ? {
+        position: "relative",
+        userSelect: "none",
+      }
+    : {}),
   [theme.breakpoints.down("sm")]: {
     padding: "10px 12px",
     fontSize: 13,
+  },
+}));
+
+export const SortableHeaderLabel = styled(TableSortLabel)(({ theme }) => ({
+  color: "inherit",
+  "&:hover": {
+    color: "inherit",
+  },
+  "&.Mui-active": {
+    color: theme.palette.text.primary,
+  },
+  "& .MuiTableSortLabel-icon": {
+    opacity: 0.35,
+    color: `${theme.palette.text.secondary} !important`,
+  },
+  "&.Mui-active .MuiTableSortLabel-icon": {
+    opacity: 1,
+    color: `${theme.palette.text.primary} !important`,
+  },
+}));
+
+export const ColumnResizeHandle = styled("span")(({ theme }) => ({
+  position: "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  width: 8,
+  cursor: "col-resize",
+  userSelect: "none",
+  touchAction: "none",
+  zIndex: 2,
+  "&::after": {
+    content: '""',
+    position: "absolute",
+    top: "20%",
+    bottom: "20%",
+    right: 2,
+    width: 2,
+    borderRadius: 1,
+    backgroundColor: "transparent",
+    transition: "background-color 0.15s ease",
+  },
+  "&:hover::after, &:active::after": {
+    backgroundColor: theme.palette.primary.main,
   },
 }));
 
@@ -109,16 +186,16 @@ export const ActionsCell = styled(TableCell)(({ theme }) => ({
   transition: "background-color 0.15s ease",
 }));
 
-export const StickyHeaderCell = styled(StyledHeaderCell)<{ position?: "left" | "right" }>(
-  ({ theme, position = "right" }) => ({
-    position: "sticky",
-    [position]: 0,
-    zIndex: 3,
-    backgroundColor: `${theme.palette.app.background.main} !important`,
-    boxShadow:
-      position === "right" ? "-4px 0 8px rgba(0, 0, 0, 0.04)" : "4px 0 8px rgba(0, 0, 0, 0.04)",
-  }),
-);
+export const StickyHeaderCell = styled(StyledHeaderCell)<{
+  position?: "left" | "right";
+}>(({ theme, position = "right" }) => ({
+  position: "sticky",
+  [position]: 0,
+  zIndex: 3,
+  backgroundColor: `${theme.palette.app.background.main} !important`,
+  boxShadow:
+    position === "right" ? "-4px 0 8px rgba(0, 0, 0, 0.04)" : "4px 0 8px rgba(0, 0, 0, 0.04)",
+}));
 
 export const StickyCell = styled(StyledTableCell)<{ position?: "left" | "right" }>(
   ({ theme, position = "right" }) => ({
@@ -138,6 +215,9 @@ export const StickyCell = styled(StyledTableCell)<{ position?: "left" | "right" 
 export const ActionsButton = styled(IconButton)({
   width: 32,
   height: 32,
+  "&.Mui-disabled": {
+    opacity: 0.38,
+  },
 });
 
 export const StyledMenu = styled(Menu)(({ theme }) => ({
@@ -160,10 +240,14 @@ export const StyledMenuItem = styled(MenuItem)({
 });
 
 export const StyledTablePagination = styled(TablePagination)(({ theme }) => ({
-  borderTop: `1px solid ${theme.palette.app.border}`,
+  border: `1px solid ${theme.palette.app.border}`,
+  borderRadius: "8px",
   overflow: "hidden",
   display: "flex",
   justifyContent: "flex-end",
+  flex: "0 0 auto",
+  flexShrink: 0,
+  backgroundColor: theme.palette.app.background.sidebar,
   "& .MuiTablePagination-toolbar": {
     minHeight: 52,
     flexWrap: "wrap",

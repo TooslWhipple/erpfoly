@@ -265,6 +265,25 @@ export function ServiceOrderDetailModal({
         setActiveTab("indicaciones");
         return;
       }
+      if (ind.replacementBy === "proveedor") {
+        if (!ind.warehouseIntake) {
+          showError("Indica quién realizará la logística / recolección.");
+          setActiveTab("indicaciones");
+          return;
+        }
+        if (ind.warehouseIntake === "logistica_foly") {
+          if (ind.branchId == null) {
+            showError("Indica la sucursal donde se recuperará el artículo.");
+            setActiveTab("indicaciones");
+            return;
+          }
+          if (!(ind.address || draft.customerAddress).trim()) {
+            showError("Indica el domicilio de recolección.");
+            setActiveTab("indicaciones");
+            return;
+          }
+        }
+      }
       if (ind.replacementBy === "foly") {
         if (!ind.warehouseIntake) {
           showError("Indica cómo ingresará el artículo dañado a sucursal.");

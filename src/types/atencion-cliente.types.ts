@@ -39,6 +39,7 @@ export type ServiceOrderRepairPlace = "bodega" | "domicilio";
 export type ServiceOrderWarehouseIntake =
   | "cliente_entrega"
   | "logistica_foly"
+  | "logistica_proveedor"
   | "";
 
 export type ServiceOrderRecoveryReceiver =

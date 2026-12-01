@@ -88,6 +88,7 @@ import {
   SALES_READ,
   SALES_CREATE,
   QUOTATIONS_READ,
+  REPORTS_READ,
   type PermissionCode,
 } from "@/lib/permissions";
 
@@ -121,6 +122,8 @@ const AUTHENTICATED_ONLY: AccessRequirement = { allowAuthenticated: true };
 export const routeAccessRules: RouteAccessRule[] = [
   { pattern: /^\/$/, ...AUTHENTICATED_ONLY },
   { pattern: /^\/403$/, ...AUTHENTICATED_ONLY },
+
+  { pattern: /^\/reporteria(\/.*)?$/, permission: REPORTS_READ },
 
   { pattern: /^\/solicitudes-credito\/[^/]+\/revision$/, permission: CREDIT_APPLICATIONS_UPDATE },
   { pattern: /^\/solicitudes-credito(\/.*)?$/, permission: CREDIT_APPLICATIONS_READ },

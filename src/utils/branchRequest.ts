@@ -1,6 +1,42 @@
 import type { StatusChipVariant } from "@/components";
 import type { BranchOrderStatus } from "@/types/solicitudes.types";
-import type { QueryTransfersParams } from "@/types/transfers.types";
+import type {
+  QueryTransfersParams,
+  TransferListSortField,
+} from "@/types/transfers.types";
+
+/** Column ids in the traspasos table that map 1:1 to API sortField. */
+const TRANSFER_TABLE_SORT_IDS: Record<string, TransferListSortField> = {
+  date: "date",
+  folio: "folio",
+  originBranch: "origin",
+  branch: "destination",
+  requestedBy: "requestedBy",
+  requestedItems: "requestedItems",
+  deliveredItems: "deliveredItems",
+};
+
+/** Maps a TableCrud column id to the API `sortField`, or null if not sortable. */
+export function toTransferListSortField(
+  columnId: string,
+): TransferListSortField | null {
+  return TRANSFER_TABLE_SORT_IDS[columnId] ?? null;
+}
+
+/** Incomplete delivery: null, less than requested, or legacy partial status. */
+export function isTransferDeliveryIncomplete(
+  requestedItems: number,
+  deliveredItems: number | null,
+  status?: BranchOrderStatus,
+): boolean {
+  if (status === "partially_delivered" || status === "in_progress") {
+    return true;
+  }
+  if (deliveredItems === null) {
+    return requestedItems > 0;
+  }
+  return deliveredItems < requestedItems;
+}
 
 const BRANCH_ORDER_STATUSES: BranchOrderStatus[] = [
     "draft",

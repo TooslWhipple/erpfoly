@@ -17,6 +17,8 @@ export interface PaginatedListPayload<T> {
     totalPages: number;
     scopeTotal?: number;
     totalDebtAmount?: number;
+    /** Optional per-tab counts returned by list endpoints (e.g. credit applications). */
+    statusTabCounts?: { [key: string]: number };
 }
 
 export interface PaginatedListResult<T> {
@@ -36,6 +38,7 @@ export interface PaginatedListResult<T> {
     refetch: () => void;
     scopeTotal: number;
     totalDebtAmount: number;
+    statusTabCounts: { [key: string]: number } | undefined;
 }
 
 export interface UsePaginatedListOptions<T> {
@@ -119,5 +122,6 @@ export function usePaginatedList<T>({
         refetch,
         scopeTotal: data?.scopeTotal ?? data?.total ?? 0,
         totalDebtAmount: data?.totalDebtAmount ?? 0,
+        statusTabCounts: data?.statusTabCounts,
     };
 }

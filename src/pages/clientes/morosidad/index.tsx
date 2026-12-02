@@ -9,6 +9,7 @@ import {
 } from "@/components/Delinquency";
 import { StatsCardGroup } from "@/components/StatsCard";
 import type { StatsCardData } from "@/components/StatsCard";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { TabOption } from "@/components/TabFilters";
 import type { Column, RowAction, StatusChipVariant } from "@/components/TableCrud";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
@@ -130,6 +131,27 @@ export default function ClientesMorosidad() {
     useState<DelinquencySharedListSortOrder>("asc");
 
   const isSharedLists = activeTab === SHARED_LISTS_TAB;
+
+  const sharedListFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "sharedStatus",
+        label: "Estatus",
+        value: sharedStatus,
+        emptyValue: "active",
+        options: SHARED_STATUS_OPTIONS,
+      },
+    ],
+    [sharedStatus],
+  );
+
+  const handleSharedListFiltersApply = useCallback(
+    (values: ListFilterValues) => {
+      setSharedStatus(values.sharedStatus === "closed" ? "closed" : "active");
+    },
+    [],
+  );
 
   const listExtraParams = useMemo((): {
     period?: DelinquencyPeriod;
@@ -562,18 +584,18 @@ export default function ClientesMorosidad() {
         showSearch
         searchValue={searchInput}
         onSearchChange={handleSearchChange}
-        selectFilters={
+        filterLayout={
+          isSharedLists && canSeeGlobal ? "modal" : "inline"
+        }
+        listFilterFields={
+          isSharedLists && canSeeGlobal ? sharedListFilterFields : undefined
+        }
+        onListFiltersApply={
           isSharedLists && canSeeGlobal
-            ? [
-              {
-                options: SHARED_STATUS_OPTIONS,
-                value: sharedStatus,
-                onChange: (value) =>
-                  setSharedStatus(value === "closed" ? "closed" : "active"),
-              },
-            ]
+            ? handleSharedListFiltersApply
             : undefined
         }
+        hideTabsWhenModal={false}
         actions={
           !isSharedLists
             ? [

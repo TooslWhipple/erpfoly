@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import {
   ArrowLeft,
@@ -15,6 +15,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import numeral from "numeral";
 import { TableCrud, TabFilters, Title } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { SelectFilterOption, TabOption } from "@/components/TabFilters";
 import type { Column, StatusChipVariant } from "@/components/TableCrud";
 import { PettyCashWithdrawalModal } from "@/components/PettyCash";
@@ -268,6 +269,32 @@ export default function CajasChicasPage() {
     setReqPage(0);
     setMovPage(0);
   };
+
+  const requestListFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "status",
+        label: "Estatus",
+        value: statusFilter,
+        emptyValue: "all",
+        options: STATUS_FILTER_OPTIONS,
+      },
+    ],
+    [statusFilter],
+  );
+
+  const handleRequestListFiltersApply = useCallback(
+    (values: ListFilterValues) => {
+      const status =
+        typeof values.status === "string"
+          ? (values.status as StatusFilter)
+          : "all";
+      setStatusFilter(status);
+      setReqPage(0);
+    },
+    [setReqPage],
+  );
 
   const branchColumns: Column<PettyCashBranchOverview>[] = [
     {
@@ -611,21 +638,14 @@ export default function CajasChicasPage() {
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         searchPlaceholder="Buscar por folio o descripción..."
-        selectFilters={
-          activeTab === "requests"
-            ? [
-                {
-                  options: STATUS_FILTER_OPTIONS,
-                  value: statusFilter,
-                  onChange: (v) => {
-                    setStatusFilter(v as StatusFilter);
-                    setReqPage(0);
-                  },
-                  minWidth: 190,
-                },
-              ]
-            : undefined
+        filterLayout={activeTab === "requests" ? "modal" : "inline"}
+        listFilterFields={
+          activeTab === "requests" ? requestListFilterFields : undefined
         }
+        onListFiltersApply={
+          activeTab === "requests" ? handleRequestListFiltersApply : undefined
+        }
+        hideTabsWhenModal={false}
       />
 
       {activeTab === "requests" ? (

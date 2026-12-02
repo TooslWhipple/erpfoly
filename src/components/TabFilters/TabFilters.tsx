@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -17,6 +18,14 @@ import { FormSelect } from "../Form/FormSelect";
 import { FieldLabel, FieldWrapper } from "../Form/FormSelect.styles";
 import { DateRangeFilter } from "../DateRangePopover";
 import type { DateRangeValue } from "../DateRangePopover";
+import {
+  ActiveFilterChipsRow,
+  FilterModal,
+  buildActiveFilterChips,
+  countActiveFilters,
+  useListFilterModal,
+} from "../ListFilters";
+import type { ListFilterField, ListFilterValues } from "../ListFilters";
 import { Search, ChevronLeft, ChevronRight } from "lucide-react";
 
 export interface TabOption {
@@ -50,6 +59,8 @@ export interface ActionButtonConfig {
 
 type TabFiltersLayout = "default" | "contained" | "fullWidth";
 
+export type FilterLayoutMode = "inline" | "modal";
+
 export interface SelectFilterConfig {
   options: SelectFilterOption[];
   value: string;
@@ -79,6 +90,20 @@ interface TabFiltersProps {
     label?: string;
   };
   actions?: ActionButtonConfig[];
+  /**
+   * `inline` (default): selects/date range in the toolbar.
+   * `modal`: Filtros button + chips + FilterModal (opt-in; no page changes unless used).
+   */
+  filterLayout?: FilterLayoutMode;
+  /** Required when `filterLayout="modal"`. Declarative filter fields with applied values. */
+  listFilterFields?: ListFilterField[];
+  /** Persist values from the modal / chip clear actions. */
+  onListFiltersApply?: (values: ListFilterValues) => void;
+  /**
+   * When using modal layout with tabs: hide the tab row so status lives in the modal.
+   * Defaults to `true` when there are 2+ list filter fields.
+   */
+  hideTabsWhenModal?: boolean;
 }
 
 function formatTabLabel(tab: TabOption): ReactNode {
@@ -235,6 +260,10 @@ export function TabFilters({
   selectFilters,
   dateRangeFilter,
   actions,
+  filterLayout = "inline",
+  listFilterFields,
+  onListFiltersApply,
+  hideTabsWhenModal,
 }: TabFiltersProps) {
   const { hasPermission } = usePermissions();
 
@@ -252,13 +281,47 @@ export function TabFilters({
     ...(selectFilters ?? []),
     ...(selectFilter ? [selectFilter] : []),
   ];
-  const hasSelectFilters = resolvedSelectFilters.length > 0;
-  const hasDateRangeFilter = Boolean(dateRangeFilter);
-  const hasFilters = hasSelectFilters || hasDateRangeFilter;
-  const hasTools = showSearch || hasActions;
-  const hasToolbar = hasFilters || hasTools;
+  const isModalLayout =
+    filterLayout === "modal" &&
+    Boolean(listFilterFields && listFilterFields.length > 0 && onListFiltersApply);
 
-  if (tabs.length > 0 && !hasToolbar) {
+  const modalFields = listFilterFields ?? [];
+  const handleModalApply = onListFiltersApply ?? (() => undefined);
+
+  const {
+    open: filterModalOpen,
+    draft: filterDraft,
+    setDraft: setFilterDraft,
+    openModal: openFilterModal,
+    closeModal: closeFilterModal,
+    resetDraft: resetFilterDraft,
+    applyDraft: applyFilterDraft,
+    removeField: removeFilterField,
+    clearAll: clearAllFilters,
+  } = useListFilterModal({
+    fields: modalFields,
+    onApply: handleModalApply,
+  });
+
+  const activeFilterChips = useMemo(
+    () => (isModalLayout ? buildActiveFilterChips(modalFields) : []),
+    [isModalLayout, modalFields],
+  );
+  const activeFilterCount = countActiveFilters(activeFilterChips);
+
+  const shouldHideTabs =
+    isModalLayout &&
+    (hideTabsWhenModal ?? modalFields.length >= 2);
+
+  const hasSelectFilters = !isModalLayout && resolvedSelectFilters.length > 0;
+  const hasDateRangeFilter = !isModalLayout && Boolean(dateRangeFilter);
+  const hasInlineFilters = hasSelectFilters || hasDateRangeFilter;
+  const hasModalFilters = isModalLayout;
+  const hasTools = showSearch || hasActions;
+  const hasToolbar = hasInlineFilters || hasModalFilters || hasTools;
+  const showTabs = tabs.length > 0 && !shouldHideTabs;
+
+  if (showTabs && !hasToolbar) {
     return (
       <Stack
         sx={{
@@ -292,7 +355,7 @@ export function TabFilters({
         boxSizing: "border-box",
       }}
     >
-      {tabs.length > 0 ? (
+      {showTabs ? (
         <Stack sx={{ width: "100%", maxWidth: "100%", minWidth: 0 }}>
           <HorizontalTabs
             tabs={tabs}
@@ -311,29 +374,53 @@ export function TabFilters({
           alignItems="flex-end"
           sx={{ width: "100%", minWidth: 0 }}
         >
-          {resolvedSelectFilters.map((filter, index) => (
-            <Grid
-              key={`${filter.label ?? "filter"}-${index}`}
-              size={{ xs: 6, sm: "auto" }}
-              sx={{
-                minWidth: { sm: filter.minWidth ?? 160 },
-                maxWidth: "100%",
-              }}
-            >
-              <FormSelect
-                label={filter.label}
-                options={filter.options}
-                value={filter.value}
-                onChange={(event) =>
-                  filter.onChange(String(event.target.value))
-                }
-                size="small"
-                fullWidth
+          {isModalLayout ? (
+            <Grid size={{ xs: 12, sm: "grow" }} sx={{ minWidth: 0, maxWidth: "100%" }}>
+              <ActiveFilterChipsRow
+                chips={activeFilterChips}
+                activeCount={activeFilterCount}
+                onOpenFilters={openFilterModal}
+                onClearAll={clearAllFilters}
+                onRemoveChip={removeFilterField}
+                disabled={disabled}
+              />
+              <FilterModal
+                open={filterModalOpen}
+                onClose={closeFilterModal}
+                fields={modalFields}
+                draftValues={filterDraft}
+                onDraftChange={setFilterDraft}
+                onClearDraft={resetFilterDraft}
+                onApply={applyFilterDraft}
               />
             </Grid>
-          ))}
+          ) : null}
 
-          {dateRangeFilter ? (
+          {!isModalLayout
+            ? resolvedSelectFilters.map((filter, index) => (
+                <Grid
+                  key={`${filter.label ?? "filter"}-${index}`}
+                  size={{ xs: 6, sm: "auto" }}
+                  sx={{
+                    minWidth: { sm: filter.minWidth ?? 160 },
+                    maxWidth: "100%",
+                  }}
+                >
+                  <FormSelect
+                    label={filter.label}
+                    options={filter.options}
+                    value={filter.value}
+                    onChange={(event) =>
+                      filter.onChange(String(event.target.value))
+                    }
+                    size="small"
+                    fullWidth
+                  />
+                </Grid>
+              ))
+            : null}
+
+          {!isModalLayout && dateRangeFilter ? (
             <Grid
               size={{ xs: 6, sm: "auto" }}
               sx={{ minWidth: { sm: 180 }, maxWidth: "100%" }}

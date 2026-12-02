@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { Button, Stack, Typography } from "@mui/material";
 import numeral from "numeral";
 import { Title, TabFilters, TableCrud, ConfirmModal } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type {
   Column,
   RowAction,
@@ -29,7 +30,6 @@ import {
   CREDIT_APPLICATIONS_READ,
   CREDIT_APPLICATIONS_UPDATE,
 } from "@/lib/permissions";
-import type { DateRangeValue } from "@/components/DateRangePopover";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -235,10 +235,57 @@ export default function SolicitudesCredito() {
     [],
   );
 
-  const handleDateRangeChange = (range: DateRangeValue) => {
-    setDateFrom(range.startDate);
-    setDateTo(range.endDate);
-  };
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "status",
+        label: "Estatus",
+        value: statusFilter,
+        emptyValue: "all",
+        options: statusSelectOptions,
+      },
+      {
+        type: "select",
+        id: "type",
+        label: "Tipo",
+        value: applicationType,
+        emptyValue: "all",
+        options: [
+          { label: "Todos", value: "all" },
+          { label: "Nuevo", value: "NEW" },
+          { label: "Aumento", value: "LINE_INCREASE" },
+        ],
+      },
+      {
+        type: "dateRange",
+        id: "requestedAt",
+        label: "Fecha de solicitud",
+        dateFrom,
+        dateTo,
+      },
+    ],
+    [statusFilter, applicationType, dateFrom, dateTo, statusSelectOptions],
+  );
+
+  const handleListFiltersApply = useCallback((values: ListFilterValues) => {
+    const status =
+      typeof values.status === "string"
+        ? (values.status as CreditApplicationListStatusTab)
+        : "all";
+    const type = typeof values.type === "string" ? values.type : "all";
+    const date =
+      values.requestedAt &&
+      typeof values.requestedAt === "object" &&
+      !Array.isArray(values.requestedAt)
+        ? values.requestedAt
+        : { dateFrom: "", dateTo: "" };
+
+    setStatusFilter(status);
+    setApplicationType(type);
+    setDateFrom(date.dateFrom);
+    setDateTo(date.dateTo);
+  }, []);
 
   const handleEditar = (row: CreditApplicationListItem) => {
     void router.push(`/solicitudes-credito/${row.id}`);
@@ -394,35 +441,9 @@ export default function SolicitudesCredito() {
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         searchPlaceholder="Buscar por ID, nombre o teléfono..."
-        selectFilters={[
-          {
-            label: "Estatus",
-            value: statusFilter,
-            options: statusSelectOptions,
-            onChange: (value) => {
-              setStatusFilter(value as CreditApplicationListStatusTab);
-            },
-            minWidth: 180,
-          },
-          {
-            label: "Tipo",
-            value: applicationType,
-            options: [
-              { label: "Todos", value: "all" },
-              { label: "Nuevo", value: "NEW" },
-              { label: "Aumento", value: "LINE_INCREASE" },
-            ],
-            onChange: (value) => {
-              setApplicationType(value);
-            },
-          },
-        ]}
-        dateRangeFilter={{
-          label: "Fecha de solicitud",
-          dateFrom,
-          dateTo,
-          onChange: handleDateRangeChange,
-        }}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
       />
 
       {selectionEnabled && selectedRowKeys.size > 0 && (

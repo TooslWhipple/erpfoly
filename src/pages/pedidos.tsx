@@ -9,8 +9,8 @@ import {
     TabFilters,
     CardListPagination,
 } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { TitleAction } from "@/components/Title";
-import type { TabItem } from "@/components/Tabs";
 import type { OrderCardData } from "@/components/OrderCard";
 import type { ProductSuggestion } from "@/types/suggestions.types";
 import type { Supplier } from "@/types/pedidos.types";
@@ -21,6 +21,15 @@ import { useDebouncedInput } from "@/hooks/useDebouncedValue";
 import { SidebarPanel } from "@/styles/pedidos.styles";
 import { ORDERS_CREATE } from "@/lib/permissions";
 import dayjs from "@/lib/dayjs";
+
+const STATUS_FILTER_OPTIONS = [
+    { value: "all", label: "Todos" },
+    { value: "pending", label: "Solicitado" },
+    { value: "scheduled", label: "Programados" },
+    { value: "in_progress", label: "Parcialmente entregados" },
+    { value: "received", label: "Recibidos" },
+    { value: "closed", label: "Cerrados" },
+];
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -60,15 +69,6 @@ export default function Pedidos() {
     const [suggestions, setSuggestions] = useState<ProductSuggestion[]>([]);
     const [suggestionsLoading, setSuggestionsLoading] = useState(true);
     const [supplierModalOpen, setSupplierModalOpen] = useState(false);
-
-    const tabs: TabItem[] = [
-        { value: "all", label: "Todos" },
-        { value: "pending", label: "Solicitado" },
-        { value: "scheduled", label: "Programados" },
-        { value: "in_progress", label: "Parcialmente entregados" },
-        { value: "received", label: "Recibidos" },
-        { value: "closed", label: "Cerrados" },
-    ];
 
     const statusFilter = useMemo(() => {
         if (activeTab === "all") return undefined;
@@ -140,16 +140,45 @@ export default function Pedidos() {
         fetchSuggestions();
     }, [fetchSuggestions]);
 
-    const handleTabChange = (value: string) => {
-        setActiveTab(value);
-        setPage(0);
-    };
+    const listFilterFields: ListFilterField[] = useMemo(
+        () => [
+            {
+                type: "select",
+                id: "status",
+                label: "Estatus",
+                value: activeTab,
+                emptyValue: "all",
+                options: STATUS_FILTER_OPTIONS,
+            },
+            {
+                type: "dateRange",
+                id: "date",
+                label: "Fecha del pedido",
+                dateFrom,
+                dateTo,
+            },
+        ],
+        [activeTab, dateFrom, dateTo],
+    );
 
-    const handleDateRangeChange = (range: { startDate: string; endDate: string }) => {
-        setDateFrom(range.startDate);
-        setDateTo(range.endDate);
-        setPage(0);
-    };
+    const handleListFiltersApply = useCallback(
+        (values: ListFilterValues) => {
+            const status =
+                typeof values.status === "string" ? values.status : "all";
+            const date =
+                values.date &&
+                typeof values.date === "object" &&
+                !Array.isArray(values.date)
+                    ? values.date
+                    : { dateFrom: "", dateTo: "" };
+
+            setActiveTab(status);
+            setDateFrom(date.dateFrom);
+            setDateTo(date.dateTo);
+            setPage(0);
+        },
+        [setPage],
+    );
 
     const handleCreateOrder = () => {
         setSupplierModalOpen(true);
@@ -191,19 +220,16 @@ export default function Pedidos() {
                     <Title title="Pedidos" actions={titleActions} />
 
                     <TabFilters
-                        tabs={tabs}
-                        activeTab={activeTab}
-                        onTabChange={handleTabChange}
+                        tabs={[]}
+                        activeTab=""
+                        onTabChange={() => {}}
                         showSearch
                         searchValue={searchInput}
                         onSearchChange={setSearchInput}
                         searchPlaceholder="Buscar por proveedor o sucursal destino"
-                        dateRangeFilter={{
-                            dateFrom,
-                            dateTo,
-                            onChange: handleDateRangeChange,
-                            label: "Fecha del pedido",
-                        }}
+                        filterLayout="modal"
+                        listFilterFields={listFilterFields}
+                        onListFiltersApply={handleListFiltersApply}
                     />
 
                     <OrderList

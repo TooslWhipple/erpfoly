@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { Edit as EditIcon, Visibility as VisibilityIcon } from "@mui/icons-material";
 import { useTheme } from "@mui/material/styles";
 import { Title, TabFilters, TableCrud, StatusChip, BranchSelectionModal } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, RowAction } from "@/components/TableCrud";
 import type { BranchOrderStatus } from "@/types/solicitudes.types";
 import type {
@@ -248,17 +249,86 @@ export default function TraspasosPage() {
     [branches],
   );
 
-  const handleTabChange = (value: string) => {
-    setActiveTab(value);
-  };
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "status",
+        label: "Estatus",
+        value: activeTab,
+        emptyValue: TRANSFER_TAB_ALL,
+        options: statusOptions,
+      },
+      {
+        type: "select",
+        id: "origin",
+        label: "Origen",
+        value: originBranchId,
+        emptyValue: "",
+        options: branchOptions,
+      },
+      {
+        type: "select",
+        id: "destination",
+        label: "Destino",
+        value: destinationBranchId,
+        emptyValue: "",
+        options: branchOptions,
+      },
+      {
+        type: "select",
+        id: "type",
+        label: "Tipo",
+        value: transferType,
+        emptyValue: TRANSFER_TYPE_ALL,
+        options: [
+          { label: "Todos", value: TRANSFER_TYPE_ALL },
+          { label: "Regular (TRA)", value: TRANSFER_TYPE_REGULAR },
+          { label: "Venta (TV)", value: TRANSFER_TYPE_SALE },
+        ],
+      },
+      {
+        type: "dateRange",
+        id: "date",
+        label: "Fecha",
+        dateFrom,
+        dateTo,
+      },
+    ],
+    [
+      activeTab,
+      originBranchId,
+      destinationBranchId,
+      transferType,
+      dateFrom,
+      dateTo,
+      statusOptions,
+      branchOptions,
+    ],
+  );
 
-  const handleDateRangeChange = (range: {
-    startDate: string;
-    endDate: string;
-  }) => {
-    setDateFrom(range.startDate);
-    setDateTo(range.endDate);
-  };
+  const handleListFiltersApply = useCallback((values: ListFilterValues) => {
+    const status =
+      typeof values.status === "string" ? values.status : TRANSFER_TAB_ALL;
+    const origin = typeof values.origin === "string" ? values.origin : "";
+    const destination =
+      typeof values.destination === "string" ? values.destination : "";
+    const type =
+      typeof values.type === "string" ? values.type : TRANSFER_TYPE_ALL;
+    const date =
+      values.date &&
+      typeof values.date === "object" &&
+      !Array.isArray(values.date)
+        ? values.date
+        : { dateFrom: "", dateTo: "" };
+
+    setActiveTab(status);
+    setOriginBranchId(origin);
+    setDestinationBranchId(destination);
+    setTransferType(type);
+    setDateFrom(date.dateFrom);
+    setDateTo(date.dateTo);
+  }, []);
 
   const handleSortChange = useCallback((field: string, order: "asc" | "desc") => {
     const apiField = toTransferListSortField(field);
@@ -448,46 +518,9 @@ export default function TraspasosPage() {
           searchValue={searchInput}
           onSearchChange={setSearchInput}
           searchPlaceholder="Buscar por folio, sucursal o solicitante..."
-          selectFilters={[
-            {
-              label: "Estatus",
-              value: activeTab,
-              onChange: handleTabChange,
-              options: statusOptions,
-              minWidth: 220,
-            },
-            {
-              label: "Origen",
-              value: originBranchId,
-              onChange: setOriginBranchId,
-              options: branchOptions,
-              minWidth: 180,
-            },
-            {
-              label: "Destino",
-              value: destinationBranchId,
-              onChange: setDestinationBranchId,
-              options: branchOptions,
-              minWidth: 180,
-            },
-            {
-              label: "Tipo",
-              value: transferType,
-              onChange: setTransferType,
-              options: [
-                { label: "Todos", value: TRANSFER_TYPE_ALL },
-                { label: "Regular (TRA)", value: TRANSFER_TYPE_REGULAR },
-                { label: "Venta (TV)", value: TRANSFER_TYPE_SALE },
-              ],
-              minWidth: 150,
-            },
-          ]}
-          dateRangeFilter={{
-            dateFrom,
-            dateTo,
-            onChange: handleDateRangeChange,
-            label: "Fecha",
-          }}
+          filterLayout="modal"
+          listFilterFields={listFilterFields}
+          onListFiltersApply={handleListFiltersApply}
           actions={[
             {
               label: "Nuevo",

@@ -7,12 +7,9 @@ import {
   Visibility as ViewIcon,
 } from "@mui/icons-material";
 import { Title, TableCrud, TabFilters, StatusChip } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, RowAction } from "@/components/TableCrud";
 import type { StatusChipVariant } from "@/components/StatusChip/styles";
-import type {
-  SelectFilterConfig,
-  SelectFilterOption,
-} from "@/components/TabFilters";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
 import { cancelSale, getSales } from "@/services/ventas.service";
@@ -59,13 +56,13 @@ const FOLLOW_UP_VARIANTS: Record<QuotationFollowUpStatus, StatusChipVariant> = {
   vencida: "error",
 };
 
-const PAYMENT_TYPE_OPTIONS: SelectFilterOption[] = [
+const PAYMENT_TYPE_OPTIONS = [
   { value: FILTER_ALL, label: "Todos" },
   { value: "CASH", label: "Contado" },
   { value: "CREDIT", label: "Crédito" },
 ];
 
-const FOLLOW_UP_OPTIONS: SelectFilterOption[] = [
+const FOLLOW_UP_OPTIONS = [
   { value: FILTER_ALL, label: "Todos" },
   { value: "empty", label: "Sin artículos" },
   { value: "expiring", label: "Por vencer" },
@@ -281,25 +278,52 @@ export default function CotizacionesGuardadas() {
     void deleteQuotations(ids);
   }, [deleteQuotations, selectedRowKeys]);
 
-  const selectFilters: SelectFilterConfig[] = useMemo(
+  const listFilterFields: ListFilterField[] = useMemo(
     () => [
       {
+        type: "select",
+        id: "paymentType",
         label: "Tipo",
         value: paymentTypeFilter,
-        onChange: setPaymentTypeFilter,
+        emptyValue: FILTER_ALL,
         options: PAYMENT_TYPE_OPTIONS,
-        minWidth: 140,
       },
       {
+        type: "select",
+        id: "followUp",
         label: "Estatus",
         value: followUpFilter,
-        onChange: setFollowUpFilter,
+        emptyValue: FILTER_ALL,
         options: FOLLOW_UP_OPTIONS,
-        minWidth: 160,
+      },
+      {
+        type: "dateRange",
+        id: "date",
+        label: "Fecha",
+        dateFrom,
+        dateTo,
       },
     ],
-    [paymentTypeFilter, followUpFilter],
+    [paymentTypeFilter, followUpFilter, dateFrom, dateTo],
   );
+
+  const handleListFiltersApply = useCallback((values: ListFilterValues) => {
+    const paymentType =
+      typeof values.paymentType === "string" ? values.paymentType : FILTER_ALL;
+    const followUp =
+      typeof values.followUp === "string" ? values.followUp : FILTER_ALL;
+    const date =
+      values.date &&
+      typeof values.date === "object" &&
+      !Array.isArray(values.date)
+        ? values.date
+        : { dateFrom: "", dateTo: "" };
+
+    setPaymentTypeFilter(paymentType);
+    setFollowUpFilter(followUp);
+    setDateFrom(date.dateFrom);
+    setDateTo(date.dateTo);
+  }, []);
 
   const columns: Column<SaleListItem>[] = useMemo(
     () => [
@@ -435,16 +459,9 @@ export default function CotizacionesGuardadas() {
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         searchPlaceholder="Buscar por ID, cliente o vendedor"
-        selectFilters={selectFilters}
-        dateRangeFilter={{
-          label: "Fecha",
-          dateFrom,
-          dateTo,
-          onChange: (range) => {
-            setDateFrom(range.startDate);
-            setDateTo(range.endDate);
-          },
-        }}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
         actions={
           selectedCount > 0
             ? [

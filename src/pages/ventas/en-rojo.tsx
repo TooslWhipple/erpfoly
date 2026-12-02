@@ -4,9 +4,9 @@ import { Box, Button, Stack, Typography } from "@mui/material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import numeral from "numeral";
 import { Title, TabFilters, TableCrud, StatusChip } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, RowAction } from "@/components/TableCrud";
 import type { StatusChipVariant } from "@/components/StatusChip/styles";
-import type { SelectFilterConfig } from "@/components/TabFilters";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
@@ -401,33 +401,68 @@ export default function VentasEnRojo() {
     [],
   );
 
-  const selectFilters: SelectFilterConfig[] = useMemo(
+  const listFilterFields: ListFilterField[] = useMemo(
     () => [
       {
+        type: "select",
+        id: "status",
         label: "Estatus de venta",
         value: statusFilter,
-        onChange: setStatusFilter,
+        emptyValue: FILTER_ALL,
         options: STATUS_FILTER_OPTIONS,
-        minWidth: 200,
       },
       {
+        type: "select",
+        id: "clientSegment",
         label: "Cliente / tipo",
         value: clientSegment,
-        onChange: setClientSegment,
+        emptyValue: FILTER_ALL,
         options: CLIENT_SEGMENT_OPTIONS,
-        minWidth: 160,
       },
       {
+        type: "select",
+        id: "dateRangeField",
         label: "Aplicar rango a",
         value: dateRangeField,
-        onChange: (value) =>
-          setDateRangeField(value as RedDeliveryDateRangeField),
+        emptyValue: "flaggedAt",
         options: DATE_RANGE_FIELD_OPTIONS,
-        minWidth: 180,
+      },
+      {
+        type: "dateRange",
+        id: "date",
+        label: "Rango de fechas",
+        dateFrom,
+        dateTo,
       },
     ],
-    [statusFilter, clientSegment, dateRangeField],
+    [statusFilter, clientSegment, dateRangeField, dateFrom, dateTo],
   );
+
+  const handleListFiltersApply = useCallback((values: ListFilterValues) => {
+    const status =
+      typeof values.status === "string" ? values.status : FILTER_ALL;
+    const segment =
+      typeof values.clientSegment === "string"
+        ? values.clientSegment
+        : FILTER_ALL;
+    const rangeField =
+      values.dateRangeField === "saleCreatedAt" ||
+      values.dateRangeField === "flaggedAt"
+        ? values.dateRangeField
+        : "flaggedAt";
+    const date =
+      values.date &&
+      typeof values.date === "object" &&
+      !Array.isArray(values.date)
+        ? values.date
+        : { dateFrom: "", dateTo: "" };
+
+    setStatusFilter(status);
+    setClientSegment(segment);
+    setDateRangeField(rangeField);
+    setDateFrom(date.dateFrom);
+    setDateTo(date.dateTo);
+  }, []);
 
   const selectedCount = selectedRowKeys.size;
 
@@ -452,16 +487,9 @@ export default function VentasEnRojo() {
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         searchPlaceholder="Buscar por folio o cliente"
-        selectFilters={selectFilters}
-        dateRangeFilter={{
-          label: "Rango de fechas",
-          dateFrom,
-          dateTo,
-          onChange: (range) => {
-            setDateFrom(range.startDate);
-            setDateTo(range.endDate);
-          },
-        }}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
         actions={
           selectedCount > 0
             ? [

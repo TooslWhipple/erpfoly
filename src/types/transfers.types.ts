@@ -78,12 +78,30 @@ export interface TransferStats {
   openIncidents: number;
 }
 
+export const TRANSFER_LIST_SORT_FIELDS = [
+  "date",
+  "folio",
+  "origin",
+  "destination",
+  "requestedBy",
+  "requestedItems",
+  "deliveredItems",
+] as const;
+
+export type TransferListSortField = (typeof TRANSFER_LIST_SORT_FIELDS)[number];
+
+export type TransferListSortOrder = "asc" | "desc";
+
 export interface QueryTransfersParams
-  extends Omit<QueryOrdersParams, "order_type" | "client_id" | "date_from" | "date_to"> {
+  extends Omit<QueryOrdersParams, "order_type" | "client_id"> {
   direction?: "outgoing" | "incoming";
   pending_action?: "ship" | "receive";
   linked?: boolean;
   has_open_incident?: boolean;
+  origin_branch_id?: number;
+  destination_branch_id?: number;
+  sortField?: TransferListSortField;
+  sortOrder?: TransferListSortOrder;
 }
 
 export interface TransferListItem extends OrderListItem {

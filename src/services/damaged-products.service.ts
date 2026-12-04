@@ -56,11 +56,15 @@ export interface DamagedProductListApiRow {
      */
     elapsedSinceRegistration: string;
     /**
-     * Derivado: "collected" si el folio ya está `completed`; si no,
-     * "discounted_pending_pickup" si existe un `SupplierDamagedGoods` en
-     * `scheduled` para el folio; si no, "not_discounted".
+     * Eje financiero derivado: "discounted" si existe un `SupplierDamagedGoods`
+     * en `scheduled` para el folio; si no, "pending". No depende del estado físico.
      */
     discountStatus: DamagedProductDiscountStatus;
+    /**
+     * Eje físico derivado de `status` del folio: "collected" si está
+     * `completed`, "cancelled" si está `cancelled`, "pending" en otro caso.
+     */
+    pickupStatus: DamagedProductPickupStatus;
     invoiceNumber: string | null;
     serviceOrderFolio: string | null;
     /** Folio de la orden de servicio y factura de origen, cuando existen. */
@@ -99,10 +103,10 @@ export type DamagedPhysicalExitReason =
     | "transfer_to_liquidation";
 
 /** Ver `discountStatus` en `DamagedProductListApiRow`. */
-export type DamagedProductDiscountStatus =
-    | "not_discounted"
-    | "discounted_pending_pickup"
-    | "collected";
+export type DamagedProductDiscountStatus = "pending" | "discounted";
+
+/** Ver `pickupStatus` en `DamagedProductListApiRow`. */
+export type DamagedProductPickupStatus = "pending" | "collected" | "cancelled";
 
 export type DamagedProductListItem = DamagedProductListApiRow & {
     /** Stable key for TableCrud when `id` is not provided by the API. */

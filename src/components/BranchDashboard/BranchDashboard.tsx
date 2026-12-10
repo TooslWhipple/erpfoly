@@ -1,12 +1,6 @@
 import { useState } from "react";
-import { Box, Button, Grid, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
-import {
-  Banknote,
-  Download,
-  Percent,
-  Store,
-  UsersRound,
-} from "lucide-react";
+import { Box, Button, Grid, Skeleton, Stack, Typography } from "@mui/material";
+import { Banknote, Percent, Store, UsersRound } from "lucide-react";
 import {
   DateRangeFilter,
   PRESET_MES,
@@ -20,10 +14,13 @@ import type { DateRangeSelectOption } from "@/components/DateRangePopover";
 import { useBranchDashboard } from "@/hooks/useBranchDashboard";
 import type { BranchDashboardPeriod } from "@/types/branchDashboard.types";
 import {
+  comparisonLabel,
   formatChange,
   formatMoney,
   formatMoneyCompact,
+  marginStatusTone,
 } from "@/utils/branchDashboard";
+import { BranchDashboardExportButton } from "./BranchDashboardExportButton";
 import { BranchKpiCard } from "./BranchKpiCard";
 import { DailySalesChart } from "./DailySalesChart";
 import { SlowProductsCard } from "./SlowProductsCard";
@@ -71,7 +68,7 @@ function DashboardSkeleton() {
  */
 export function BranchDashboard({ branchId }: BranchDashboardProps) {
   const [period, setPeriod] = useState<BranchDashboardPeriod>(currentMonth);
-  const { data, isLoading, isError, isFetching, refetch } = useBranchDashboard(
+  const { data, error, isLoading, isError, isFetching, refetch } = useBranchDashboard(
     branchId,
     period,
   );
@@ -102,14 +99,11 @@ export function BranchDashboard({ branchId }: BranchDashboardProps) {
             label="Periodo"
             compact
           />
-          {/* Formats (PDF / Excel) are pending with the PO (FOLY-250). */}
-          <Tooltip title="Disponible próximamente">
-            <span>
-              <Button variant="contained" startIcon={<Download size={16} />} disabled>
-                Exportar
-              </Button>
-            </span>
-          </Tooltip>
+          <BranchDashboardExportButton
+            branchId={branchId}
+            period={period}
+            disabled={!data}
+          />
         </Stack>
       </Stack>
 
@@ -117,8 +111,10 @@ export function BranchDashboard({ branchId }: BranchDashboardProps) {
 
       {isError && !data && (
         <Stack alignItems="center" spacing={1.5} sx={{ py: 6 }}>
-          <Typography variant="body2" color="text.secondary">
-            No se pudo cargar el análisis de la sucursal.
+          <Typography variant="body2" color="text.secondary" textAlign="center">
+            {error instanceof Error && error.message
+              ? error.message
+              : "No se pudo cargar el análisis de la sucursal."}
           </Typography>
           <Button variant="option" onClick={() => refetch()}>
             Reintentar
@@ -137,7 +133,7 @@ export function BranchDashboard({ branchId }: BranchDashboardProps) {
               footnote={
                 change == null
                   ? "Sin ventas en el periodo anterior"
-                  : `${formatChange(change)} vs periodo ant.`
+                  : `${formatChange(change)} ${comparisonLabel(data.comparison)}`
               }
               footnoteTone={change == null ? "secondary" : change >= 0 ? "success" : "error"}
             />
@@ -150,9 +146,13 @@ export function BranchDashboard({ branchId }: BranchDashboardProps) {
               tone="success"
               footnote={
                 data.sales.total > 0
-                  ? `${formatMoneyCompact(data.grossMargin.profit)} de utilidad estimada`
+                  ? `${data.grossMargin.status.label} (${data.grossMargin.benchmark.percent.toLocaleString("es-MX", { maximumFractionDigits: 1 })} %)`
                   : "Sin ventas en el periodo"
               }
+              footnoteTone={
+                data.sales.total > 0 ? marginStatusTone(data.grossMargin.status.level) : "secondary"
+              }
+              hint={`Estimado con el costo actual de cada artículo. ${formatMoneyCompact(data.grossMargin.profit)} de utilidad. Referencia: ${data.grossMargin.benchmark.name}.`}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, lg: 3 }}>

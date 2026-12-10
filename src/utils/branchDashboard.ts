@@ -73,3 +73,35 @@ export function formatShortDate(ymd: string): string {
   const [, month, day] = ymd.split("-");
   return `${day} ${MONTHS[Number(month) - 1] ?? ""}`;
 }
+
+/** "vs mes ant." when compared with the same days of last month. */
+export function comparisonLabel(kind: "previous_month" | "previous_period"): string {
+  return kind === "previous_month" ? "vs mes ant." : "vs periodo ant.";
+}
+
+/** Chip color of a seller's performance badge. */
+export function performanceChipVariant(
+  level: "outstanding" | "good" | "regular" | "low" | "no_goal",
+): "success" | "info" | "pending" | "error" | "default" {
+  switch (level) {
+    case "outstanding":
+      return "success";
+    case "good":
+      return "info";
+    case "regular":
+      return "pending";
+    case "low":
+      return "error";
+    default:
+      return "default";
+  }
+}
+
+/** Text tone of the margin status line. */
+export function marginStatusTone(
+  level: "optimal" | "in_range" | "below",
+): "success" | "error" | "secondary" {
+  if (level === "optimal") return "success";
+  if (level === "below") return "error";
+  return "secondary";
+}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { IconButton, ListItemText, Menu, MenuItem, Stack, Typography } from "@mui/material";
 import { Check, ChevronDown } from "lucide-react";
-import { useBranchesSelect } from "@/hooks/branches/useBranchesSelect";
+import { useDashboardBranches } from "@/hooks/useBranchDashboard";
 
 export interface BranchTitleSwitcherProps {
   branchId: number;
@@ -12,11 +12,11 @@ export interface BranchTitleSwitcherProps {
 /** Page title with a menu to jump to another branch (FOLY-250). */
 export function BranchTitleSwitcher({ branchId, name, onSelect }: BranchTitleSwitcherProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const { selectOptions } = useBranchesSelect({ enabled: Boolean(anchor) });
+  // Only the branches the user may analyze (administrators: all of them).
+  const { data: branches = [], isLoading } = useDashboardBranches(Boolean(anchor));
 
-  const handleSelect = (value: string) => {
+  const handleSelect = (next: number) => {
     setAnchor(null);
-    const next = Number(value);
     if (next !== branchId) {
       onSelect(next);
     }
@@ -42,18 +42,19 @@ export function BranchTitleSwitcher({ branchId, name, onSelect }: BranchTitleSwi
         onClose={() => setAnchor(null)}
         slotProps={{ paper: { sx: { maxHeight: 360, minWidth: 240 } } }}
       >
-        {selectOptions.length === 0 && (
-          <MenuItem disabled>Cargando sucursales…</MenuItem>
+        {isLoading && <MenuItem disabled>Cargando sucursales…</MenuItem>}
+        {!isLoading && branches.length === 0 && (
+          <MenuItem disabled>No tienes otras sucursales asignadas</MenuItem>
         )}
-        {selectOptions.map((option) => {
-          const selected = Number(option.value) === branchId;
+        {branches.map((option) => {
+          const selected = option.id === branchId;
           return (
             <MenuItem
-              key={option.value}
+              key={option.id}
               selected={selected}
-              onClick={() => handleSelect(String(option.value))}
+              onClick={() => handleSelect(option.id)}
             >
-              <ListItemText primary={option.label} />
+              <ListItemText primary={option.name} />
               {selected && <Check size={16} />}
             </MenuItem>
           );

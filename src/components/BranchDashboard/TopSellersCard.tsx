@@ -1,4 +1,5 @@
 import {
+  Box,
   Stack,
   Table,
   TableBody,
@@ -13,7 +14,12 @@ import {
 import { useTheme } from "@mui/material/styles";
 import { Info } from "lucide-react";
 import type { BranchDashboardResponse } from "@/types/branchDashboard.types";
-import { formatMoney, initials } from "@/utils/branchDashboard";
+import { StatusChip } from "@/components/StatusChip";
+import {
+  formatMoney,
+  initials,
+  performanceChipVariant,
+} from "@/utils/branchDashboard";
 import { CardHeader, DashboardCard, EmptyText, SellerAvatar } from "./styles";
 import type { AvatarTone } from "./styles";
 
@@ -22,12 +28,15 @@ export interface TopSellersCardProps {
 }
 
 const AVATAR_TONES: AvatarTone[] = ["info", "nuevo", "pending", "default"];
-const PENDING_METRIC = "Se mostrará cuando se defina cómo se calcula.";
+const CONVERSION_HINT =
+  "Cotizaciones del vendedor en esta sucursal y periodo que se convirtieron en venta.";
+const PERFORMANCE_HINT =
+  "Ventas contra su meta mensual, prorrateada a los días del periodo. Sobresaliente desde 100 %, Bueno desde 80 % y Regular desde 50 %.";
 
-function PendingHeader({ label }: { label: string }) {
+function HeaderWithHint({ label, hint }: { label: string; hint: string }) {
   const theme = useTheme();
   return (
-    <Tooltip title={PENDING_METRIC} placement="top">
+    <Tooltip title={hint} placement="top">
       <Stack direction="row" alignItems="center" gap={0.5} component="span">
         {label}
         <Info size={12} color={theme.palette.text.secondary} aria-hidden />
@@ -36,9 +45,33 @@ function PendingHeader({ label }: { label: string }) {
   );
 }
 
+type Seller = BranchDashboardResponse["topSellers"][number];
+
+/** Badge of goal attainment, with the goal and progress on hover. */
+function PerformanceBadge({ seller }: { seller: Seller }) {
+  return (
+    <Tooltip
+      title={
+        seller.goal != null
+          ? `Meta del periodo: ${formatMoney(seller.goal)} · Avance ${seller.attainmentPercent?.toLocaleString("es-MX", { maximumFractionDigits: 1 })} %`
+          : "Sin meta registrada para este periodo"
+      }
+      placement="left"
+    >
+      <span style={{ display: "inline-flex" }}>
+        <StatusChip
+          size="small"
+          variant={performanceChipVariant(seller.performance.level)}
+          label={seller.performance.label}
+        />
+      </span>
+    </Tooltip>
+  );
+}
+
 export function TopSellersCard({ sellers }: TopSellersCardProps) {
   const theme = useTheme();
-  // On phones only name and sales fit; the pending metrics come back from sm up.
+  // On phones only name and sales fit as columns; the badge goes under the sales.
   const compact = useMediaQuery(theme.breakpoints.down("sm"));
   const headCell = {
     fontSize: 12,
@@ -80,10 +113,10 @@ export function TopSellersCard({ sellers }: TopSellersCardProps) {
                 {!compact && (
                   <>
                     <TableCell sx={headCell}>
-                      <PendingHeader label="Conversión" />
+                      <HeaderWithHint label="Conversión" hint={CONVERSION_HINT} />
                     </TableCell>
                     <TableCell sx={{ ...headCell, pr: 2.5 }} align="right">
-                      <PendingHeader label="Rendimiento" />
+                      <HeaderWithHint label="Rendimiento" hint={PERFORMANCE_HINT} />
                     </TableCell>
                   </>
                 )}
@@ -106,25 +139,31 @@ export function TopSellersCard({ sellers }: TopSellersCardProps) {
                     sx={{ ...bodyCell, whiteSpace: "nowrap", ...(compact ? { pr: 2.5 } : {}) }}
                   >
                     <Typography variant="body2">{formatMoney(seller.amount)}</Typography>
-                    <Typography variant="caption">
+                    <Typography variant="caption" component="div">
                       {seller.tickets} {seller.tickets === 1 ? "venta" : "ventas"}
                     </Typography>
+                    {compact && (
+                      <Box sx={{ mt: 0.5 }}>
+                        <PerformanceBadge seller={seller} />
+                      </Box>
+                    )}
                   </TableCell>
                   {!compact && (
-                    <>
-                      <TableCell sx={bodyCell}>
-                        <Typography variant="body2" color="text.secondary">
-                          {seller.conversionPercent != null
-                            ? `${seller.conversionPercent} %`
-                            : "—"}
-                        </Typography>
-                      </TableCell>
-                      <TableCell sx={{ ...bodyCell, pr: 2.5 }} align="right">
-                        <Typography variant="body2" color="text.secondary">
-                          —
-                        </Typography>
-                      </TableCell>
-                    </>
+                    <TableCell sx={bodyCell}>
+                      <Typography
+                        variant="body2"
+                        color={seller.conversionPercent != null ? "text.primary" : "text.secondary"}
+                      >
+                        {seller.conversionPercent != null
+                          ? `${seller.conversionPercent.toLocaleString("es-MX", { maximumFractionDigits: 1 })} %`
+                          : "—"}
+                      </Typography>
+                    </TableCell>
+                  )}
+                  {!compact && (
+                    <TableCell sx={{ ...bodyCell, pr: 2.5 }} align="right">
+                      <PerformanceBadge seller={seller} />
+                    </TableCell>
                   )}
                 </TableRow>
               ))}

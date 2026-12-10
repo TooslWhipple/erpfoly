@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  comparisonLabel,
   formatChange,
+  marginStatusTone,
+  performanceChipVariant,
   formatDaysWithoutSale,
   formatMoneyCompact,
   formatShortDate,
@@ -41,5 +44,21 @@ describe("branch dashboard formatting", () => {
   it("formats date-only values without shifting the day", () => {
     assert.equal(formatShortDate("2026-10-01"), "01 oct");
     assert.equal(formatShortDate("2026-10-31"), "31 oct");
+  });
+});
+
+describe("branch dashboard rules on screen", () => {
+  it("names the comparison", () => {
+    assert.equal(comparisonLabel("previous_month"), "vs mes ant.");
+    assert.equal(comparisonLabel("previous_period"), "vs periodo ant.");
+  });
+
+  it("colors the seller badge and the margin status", () => {
+    assert.equal(performanceChipVariant("outstanding"), "success");
+    assert.equal(performanceChipVariant("low"), "error");
+    assert.equal(performanceChipVariant("no_goal"), "default");
+    assert.equal(marginStatusTone("optimal"), "success");
+    assert.equal(marginStatusTone("in_range"), "secondary");
+    assert.equal(marginStatusTone("below"), "error");
   });
 });

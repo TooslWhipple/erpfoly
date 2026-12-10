@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Typography } from "@mui/material";
+import { Stack, Tooltip, Typography } from "@mui/material";
+import { Info } from "lucide-react";
 import { useTheme } from "@mui/material/styles";
 import { CardHeader, DashboardCard, KpiLabel, KpiValue } from "./styles";
 
@@ -13,6 +14,8 @@ export interface BranchKpiCardProps {
   /** Line under the value; color it with `footnoteTone`. */
   footnote?: ReactNode;
   footnoteTone?: "success" | "error" | "secondary";
+  /** Extra detail shown on an info icon next to the label. */
+  hint?: string;
 }
 
 export function BranchKpiCard({
@@ -22,6 +25,7 @@ export function BranchKpiCard({
   tone,
   footnote,
   footnoteTone = "secondary",
+  hint,
 }: BranchKpiCardProps) {
   const theme = useTheme();
   const footnoteColor =
@@ -32,7 +36,19 @@ export function BranchKpiCard({
   return (
     <DashboardCard sx={{ gap: 1 }}>
       <CardHeader>
-        <KpiLabel>{label}</KpiLabel>
+        <Stack direction="row" alignItems="center" gap={0.5} minWidth={0}>
+          <KpiLabel>{label}</KpiLabel>
+          {hint && (
+            <Tooltip title={hint} placement="top">
+              <Info
+                size={13}
+                color={theme.palette.text.secondary}
+                aria-label={hint}
+                tabIndex={0}
+              />
+            </Tooltip>
+          )}
+        </Stack>
         <span style={{ color: theme.palette[tone].main, display: "flex" }}>
           {icon}
         </span>

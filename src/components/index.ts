@@ -319,3 +319,7 @@ export type {
   PresetFechaId,
 } from "./DateRangePopover";
 
+export { BranchDashboard } from "./BranchDashboard";
+export type { BranchDashboardProps } from "./BranchDashboard";
+export { BranchTitleSwitcher } from "./BranchTitleSwitcher";
+export type { BranchTitleSwitcherProps } from "./BranchTitleSwitcher";

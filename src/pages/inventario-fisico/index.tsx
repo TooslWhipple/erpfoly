@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/router";
 import { Chip, Stack, Typography } from "@mui/material";
 import { Visibility as VisibilityIcon } from "@mui/icons-material";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Title, TabFilters, TableCrud } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, RowAction } from "@/components/TableCrud";
 import type { SelectFilterOption, TabOption } from "@/components/TabFilters";
 import {
@@ -160,11 +161,6 @@ export default function PhysicalInventoryListPage() {
     }
   }, [error?.message, isError, showError]);
 
-  const tabs = VARIANCE_TABS.map((tab) => ({
-    ...tab,
-    count: tab.value === activeTab ? totalRows : undefined,
-  }));
-
   const columns: Column<PhysicalInventoryListItem>[] = [
     {
       id: "id",
@@ -273,38 +269,73 @@ export default function PhysicalInventoryListPage() {
     },
   ];
 
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "variance",
+        label: "Variación",
+        value: activeTab,
+        emptyValue: "all",
+        options: VARIANCE_TABS.map((tab) => ({
+          label: String(tab.label),
+          value: tab.value,
+        })),
+      },
+      {
+        type: "select",
+        id: "branch",
+        label: "Sucursal",
+        value: branchFilter,
+        emptyValue: "all",
+        options: branchOptions,
+      },
+      {
+        type: "dateRange",
+        id: "date",
+        label: "Fecha",
+        dateFrom,
+        dateTo,
+      },
+    ],
+    [activeTab, branchFilter, dateFrom, dateTo, branchOptions],
+  );
+
+  const handleListFiltersApply = useCallback(
+    (values: ListFilterValues) => {
+      const variance =
+        values.variance === "faltantes" || values.variance === "sobrantes"
+          ? values.variance
+          : "all";
+      const branch =
+        typeof values.branch === "string" ? values.branch : "all";
+      const date =
+        values.date &&
+        typeof values.date === "object" &&
+        !Array.isArray(values.date)
+          ? values.date
+          : { dateFrom: "", dateTo: "" };
+
+      setActiveTab(variance);
+      setBranchFilter(branch);
+      setDateFrom(date.dateFrom);
+      setDateTo(date.dateTo);
+      setPage(0);
+    },
+    [setPage],
+  );
+
   return (
     <Stack spacing={3}>
       <Title title="Inventarios" />
 
       <TabFilters
-        tabs={tabs}
-        activeTab={activeTab}
-        onTabChange={(value) => {
-          setActiveTab(value as VarianceTab);
-          setPage(0);
-        }}
-        selectFilters={[
-          {
-            label: "Sucursal",
-            value: branchFilter,
-            options: branchOptions,
-            onChange: (value) => {
-              setBranchFilter(value);
-              setPage(0);
-            },
-          },
-        ]}
-        dateRangeFilter={{
-          label: "Fecha",
-          dateFrom,
-          dateTo,
-          onChange: (range) => {
-            setDateFrom(range.startDate);
-            setDateTo(range.endDate);
-            setPage(0);
-          },
-        }}
+        tabs={[]}
+        activeTab=""
+        onTabChange={() => {}}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
         actions={filterActions}
       />
 

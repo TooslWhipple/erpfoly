@@ -4,4 +4,5 @@ export type {
   SelectFilterOption,
   SelectFilterConfig,
   ActionButtonConfig,
+  FilterLayoutMode,
 } from "./TabFilters";

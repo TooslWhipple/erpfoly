@@ -7,7 +7,8 @@ import {
   Visibility as VisibilityIcon,
 } from "@mui/icons-material";
 import { useQuery } from "@tanstack/react-query";
-import { Title, TableCrud, FilterMenu, TabFilters } from "@/components";
+import { Title, TableCrud, TabFilters } from "@/components";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, RowAction } from "@/components/TableCrud";
 import type { PromotionListItem } from "@/types/promociones.types";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
@@ -24,13 +25,16 @@ import {
   CATALOG_PROMOTIONS_READ,
   CATALOG_PROMOTIONS_UPDATE,
 } from "@/lib/permissions";
+
 const SEARCH_DEBOUNCE_MS = 300;
 const FILTER_CATALOG_STALE_MS = 5 * 60 * 1000;
+const FILTER_ALL = "all";
+
 function extractNumericIds(selected: (string | number)[]): number[] {
   return [
     ...new Set(
       selected
-        .filter((value) => value !== "all")
+        .filter((value) => value !== FILTER_ALL)
         .map((value) =>
           typeof value === "number" ? value : parseInt(String(value), 10),
         )
@@ -38,14 +42,15 @@ function extractNumericIds(selected: (string | number)[]): number[] {
     ),
   ];
 }
+
 export default function Promociones() {
   const router = useRouter();
-  const [selectedBranches, setSelectedBranches] = useState<(string | number)[]>(
-    ["all"],
-  );
-  const [selectedDepartments, setSelectedDepartments] = useState<
-    (string | number)[]
-  >(["all"]);
+  const [selectedBranches, setSelectedBranches] = useState<string[]>([
+    FILTER_ALL,
+  ]);
+  const [selectedDepartments, setSelectedDepartments] = useState<string[]>([
+    FILTER_ALL,
+  ]);
   const listExtraParams = useMemo(() => {
     const branchIds = extractNumericIds(selectedBranches);
     const departmentIds = extractNumericIds(selectedDepartments);
@@ -135,18 +140,62 @@ export default function Promociones() {
     },
     [refetch],
   );
-  const handleBranchFilterChange = useCallback(
-    (selectedIds: (string | number)[]) => {
-      setSelectedBranches(selectedIds);
-    },
-    [],
+  const branchOptions = useMemo(
+    () =>
+      branchFilterOptions.map((option) => ({
+        label: option.label,
+        value: String(option.id),
+      })),
+    [branchFilterOptions],
   );
-  const handleDepartmentFilterChange = useCallback(
-    (selectedIds: (string | number)[]) => {
-      setSelectedDepartments(selectedIds);
-    },
-    [],
+  const departmentOptions = useMemo(
+    () =>
+      departmentFilterOptions.map((option) => ({
+        label: option.label,
+        value: String(option.id),
+      })),
+    [departmentFilterOptions],
   );
+
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "multiSelect",
+        id: "branches",
+        label: "Sucursales",
+        value: selectedBranches.map(String),
+        emptyValues: [FILTER_ALL],
+        allOptionValue: FILTER_ALL,
+        allOptionLabel: "Todas",
+        options: branchOptions,
+      },
+      {
+        type: "multiSelect",
+        id: "departments",
+        label: "Departamentos",
+        value: selectedDepartments.map(String),
+        emptyValues: [FILTER_ALL],
+        allOptionValue: FILTER_ALL,
+        allOptionLabel: "Todos",
+        options: departmentOptions,
+      },
+    ],
+    [selectedBranches, selectedDepartments, branchOptions, departmentOptions],
+  );
+
+  const handleListFiltersApply = useCallback((values: ListFilterValues) => {
+    const branches = Array.isArray(values.branches)
+      ? values.branches.map(String)
+      : [FILTER_ALL];
+    const departments = Array.isArray(values.departments)
+      ? values.departments.map(String)
+      : [FILTER_ALL];
+    setSelectedBranches(branches.length > 0 ? branches : [FILTER_ALL]);
+    setSelectedDepartments(
+      departments.length > 0 ? departments : [FILTER_ALL],
+    );
+  }, []);
+
   const handlePageChange = useCallback(
     (newPage: number) => {
       setPage(newPage);
@@ -241,58 +290,24 @@ export default function Promociones() {
   return (
     <Stack direction="column" spacing={3}>
       <Title title="Promociones" />
-      <Stack
-        direction={{
-          xs: "column",
-          sm: "row",
-        }}
-        spacing={2}
-        alignContent="center"
-        justifyContent="space-between"
-      >
-        <Stack
-          direction={{
-            xs: "column",
-            sm: "row",
-          }}
-          spacing={2}
-          alignContent="center"
-        >
-          <FilterMenu
-            label="sucursales"
-            title="Sucursales"
-            options={branchFilterOptions}
-            selectedIds={selectedBranches}
-            onChange={handleBranchFilterChange}
-            allOptionId="all"
-            allOptionLabel="Todas"
-          />
-          <FilterMenu
-            label="departamentos"
-            title="Departamentos"
-            options={departmentFilterOptions}
-            selectedIds={selectedDepartments}
-            onChange={handleDepartmentFilterChange}
-            allOptionId="all"
-            allOptionLabel="Todos"
-          />
-        </Stack>
-        <TabFilters
-          tabs={[]}
-          activeTab=""
-          onTabChange={() => {}}
-          showSearch
-          searchValue={searchInput}
-          onSearchChange={handleSearchChange}
-          actions={[
-            {
-              label: "Nuevo",
-              onClick: handleCreatePromotion,
-              permission: CATALOG_PROMOTIONS_CREATE,
-            },
-          ]}
-        />
-      </Stack>
+      <TabFilters
+        tabs={[]}
+        activeTab=""
+        onTabChange={() => {}}
+        showSearch
+        searchValue={searchInput}
+        onSearchChange={handleSearchChange}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
+        actions={[
+          {
+            label: "Nuevo",
+            onClick: handleCreatePromotion,
+            permission: CATALOG_PROMOTIONS_CREATE,
+          },
+        ]}
+      />
 
       <TableCrud
         columns={columns}

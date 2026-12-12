@@ -252,9 +252,13 @@ export default function CreditApplicationReviewPage() {
       </Stack>
     );
   }
-  const canApproveByBuro = detail.creditBureau.queryStatus === "SUCCESS";
-  const buroApproveBlockReason =
-    detail.creditBureau.queryStatus === "FAILED"
+  // FOLY-287: Buró blocks approval only when the API says it is required.
+  const buroRequired = detail.creditBureau.requiredForApproval !== false;
+  const canApproveByBuro =
+    !buroRequired || detail.creditBureau.queryStatus === "SUCCESS";
+  const buroApproveBlockReason = !buroRequired
+    ? ""
+    : detail.creditBureau.queryStatus === "FAILED"
       ? "La consulta a Buró falló; reintenta antes de aprobar."
       : detail.creditBureau.queryStatus === "NOT_QUERIED"
         ? "Consulta Buró de Crédito pendiente."

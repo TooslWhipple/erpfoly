@@ -31,7 +31,13 @@ const ACTION_CONFIG = { skipGlobalErrorToast: true } as const;
 export async function getTransfers(
   params: QueryTransfersParams,
 ): Promise<
-  ApiResult<{ rows: TransferListItem[]; total: number; page: number; limit: number }>
+  ApiResult<{
+    rows: TransferListItem[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>
 > {
   return get(buildListUrl(TRANSFERS_BASE, params));
 }

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { Stack } from "@mui/material";
 import { Title, TabFilters, TableCrud } from "@/components";
-import type { TabOption, SelectFilterOption } from "@/components/TabFilters";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, StatusChipVariant } from "@/components/TableCrud";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
@@ -23,14 +23,14 @@ import { useSnackbarStore } from "@/store/useSnackbarStore";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-const STATUS_TABS: TabOption[] = [
+const STATUS_FILTER_OPTIONS = [
   { label: "Todas", value: "all" },
   { label: "Pendientes", value: "pendiente" },
   { label: "Programadas", value: "programada" },
   { label: "Recuperadas", value: "recuperada" },
 ];
 
-const ORIGIN_FILTER_OPTIONS: SelectFilterOption[] = [
+const ORIGIN_FILTER_OPTIONS = [
   { label: "Todos", value: "all" },
   {
     label: RECOVERY_SHEET_ORIGIN_LABELS.atencion_cliente,
@@ -99,56 +99,78 @@ export default function RecoverySheetsPage() {
     }
   }, [error?.message, isError, showError]);
 
-  const handleTabChange = (value: string) => {
-    setActiveTab(value);
-    setPage(0);
-  };
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "status",
+        label: "Estatus",
+        value: activeTab,
+        emptyValue: "all",
+        options: STATUS_FILTER_OPTIONS,
+      },
+      {
+        type: "select",
+        id: "origin",
+        label: "Origen",
+        value: originFilter,
+        emptyValue: "all",
+        options: ORIGIN_FILTER_OPTIONS,
+      },
+    ],
+    [activeTab, originFilter],
+  );
 
-  const handleOriginFilterChange = (value: string) => {
-    setOriginFilter(value as RecoverySheetOriginFilter);
-    setPage(0);
-  };
-
-  const tabs = STATUS_TABS.map((tab) => ({
-    ...tab,
-    count: tab.value === activeTab ? totalRows : undefined,
-  }));
+  const handleListFiltersApply = useCallback(
+    (values: ListFilterValues) => {
+      const status =
+        typeof values.status === "string" ? values.status : "all";
+      const origin =
+        typeof values.origin === "string"
+          ? (values.origin as RecoverySheetOriginFilter)
+          : "all";
+      setActiveTab(status);
+      setOriginFilter(origin);
+      setPage(0);
+    },
+    [setPage],
+  );
 
   const columns: Column<RecoverySheetListItem>[] = [
     {
       id: "folio",
       label: "Folio",
-      size: "lg",
+      size: "sm",
       truncate: true,
     },
     {
       id: "origin",
       label: "Origen",
-      size: "md",
+      size: "lg",
       format: (_value, row) =>
         RECOVERY_SHEET_ORIGIN_LABELS[row.origin as RecoverySheetOrigin],
     },
     {
       id: "articleCode",
-      label: "Folio",
+      label: "Folio del artículo",
       size: "md",
     },
     {
       id: "articleDescription",
-      label: "Artículo",
+      label: "Nombre del artículo",
       size: "xl",
       truncate: true,
     },
     {
       id: "createdAt",
       label: "Fecha de creación",
-      size: "md",
+      size: "lg",
       format: (_value, row) => formatDateOnly(row.createdAt, "dateLong"),
     },
     {
       id: "status",
       label: "Estatus",
-      size: "sm",
+      size: "md",
       type: "chip",
       chipLabelMap: RECOVERY_SHEET_STATUS_LABELS,
       chipVariantMap: STATUS_CHIP_VARIANTS,
@@ -156,7 +178,7 @@ export default function RecoverySheetsPage() {
     {
       id: "warehouseIntake",
       label: "Ingreso",
-      size: "md",
+      size: "xl",
       format: (_value, row) => {
         const intake = row.warehouseIntake;
         if (!intake) return "—";
@@ -170,19 +192,16 @@ export default function RecoverySheetsPage() {
       <Title title="Hojas de recuperación" />
 
       <TabFilters
-        tabs={tabs}
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
+        tabs={[]}
+        activeTab=""
+        onTabChange={() => {}}
         showSearch
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         searchPlaceholder="Buscar"
-        selectFilter={{
-          label: "Origen",
-          value: originFilter,
-          options: ORIGIN_FILTER_OPTIONS,
-          onChange: handleOriginFilterChange,
-        }}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
       />
 
       <TableCrud

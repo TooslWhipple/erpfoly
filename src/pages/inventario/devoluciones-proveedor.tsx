@@ -15,6 +15,7 @@ import {
 import type { PhysicalExitDamagedGoodsFormValues } from "@/components";
 import { Grid, Skeleton, Stack, Typography } from "@mui/material";
 import type { Column, RowAction } from "@/components/TableCrud";
+import type { StatusChipVariant } from "@/components/StatusChip";
 import type { TabOption } from "@/components/TabFilters";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
@@ -22,7 +23,9 @@ import {
   getDamagedProducts,
   getDamagedProductStats,
   physicalExitDamagedProduct,
+  type DamagedProductDiscountStatus,
   type DamagedProductListItem,
+  type DamagedProductPickupStatus,
   type DamagedProductSortField,
   type DamagedProductSortOrder,
   type DamagedProductStats,
@@ -65,18 +68,30 @@ const LIFECYCLE_TABS: Array<{
   { label: "Concluidos", value: "history" },
 ];
 
-const DISCOUNT_STATUS_CHIP_LABELS: Record<string, string> = {
-  not_discounted: "Pendiente",
-  discounted_pending_pickup: "Descontado",
-  collected: "Recolectado",
-};
+const DISCOUNT_STATUS_CHIP_LABELS: Record<DamagedProductDiscountStatus, string> =
+  {
+    pending: "Pendiente",
+    discounted: "Descontado",
+  };
 const DISCOUNT_STATUS_CHIP_VARIANTS: Record<
-  string,
-  "pending" | "info" | "success"
+  DamagedProductDiscountStatus,
+  StatusChipVariant
 > = {
-  not_discounted: "pending",
-  discounted_pending_pickup: "info",
+  pending: "pending",
+  discounted: "info",
+};
+const PICKUP_STATUS_CHIP_LABELS: Record<DamagedProductPickupStatus, string> = {
+  pending: "Pendiente de recolección",
+  collected: "Recolectado",
+  cancelled: "Cancelado",
+};
+const PICKUP_STATUS_CHIP_VARIANTS: Record<
+  DamagedProductPickupStatus,
+  StatusChipVariant
+> = {
+  pending: "pending",
   collected: "success",
+  cancelled: "disabled",
 };
 
 function isFolioCompleted(row: DamagedProductListItem): boolean {
@@ -348,6 +363,14 @@ export default function DevolucionesProveedor() {
         chipVariantMap: DISCOUNT_STATUS_CHIP_VARIANTS,
       },
       {
+        id: "pickupStatus",
+        label: "Recolección",
+        size: "lg",
+        type: "chip",
+        chipLabelMap: PICKUP_STATUS_CHIP_LABELS,
+        chipVariantMap: PICKUP_STATUS_CHIP_VARIANTS,
+      },
+      {
         id: "referenceLabel",
         label: "Referencia",
         width: 220,
@@ -412,9 +435,7 @@ export default function DevolucionesProveedor() {
         icon: <LocalShippingIcon fontSize="small" />,
         onClick: openExitModal,
         hidden: (row) =>
-          isFolioCompleted(row) ||
-          activeTab === "history" ||
-          row.discountStatus === "collected",
+          activeTab === "history" || row.pickupStatus !== "pending",
         permission: DAMAGED_INVENTORY_UPDATE,
       },
     ],
@@ -506,7 +527,7 @@ export default function DevolucionesProveedor() {
         onClose={closeExitModal}
         productName={exitItem?.productName ?? ""}
         productCode={exitItem?.productCode ?? ""}
-        willChargeSupplier={exitItem?.discountStatus === "not_discounted"}
+        willChargeSupplier={exitItem?.discountStatus === "pending"}
         saving={exitSaving}
         onSubmit={handleSubmitExit}
       />

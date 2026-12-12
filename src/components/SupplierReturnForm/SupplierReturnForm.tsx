@@ -162,7 +162,7 @@ export function SupplierReturnForm({ onSubmitted }: SupplierReturnFormProps = {}
       (folioSearchQuery.data ?? []).filter(
         (row) =>
           row.dispositionCode === "RETURN_TO_SUPPLIER" &&
-          row.discountStatus !== "collected",
+          row.pickupStatus === "pending",
       ),
     [folioSearchQuery.data],
   );

@@ -6,7 +6,9 @@ import {
   getTransferListFilters,
   isBranchOrderEditable,
   isLegacyBranchOrderStatus,
+  isTransferDeliveryIncomplete,
   mapBranchOrderStatus,
+  toTransferListSortField,
 } from "./branchRequest";
 
 describe("mapBranchOrderStatus", () => {
@@ -65,5 +67,29 @@ describe("getTransferListFilters", () => {
   });
   it("Todos no filtra", () => {
     assert.deepEqual(getTransferListFilters("all"), {});
+  });
+});
+
+describe("toTransferListSortField", () => {
+  it("mapea ids de columna de la tabla a sortField de la API", () => {
+    assert.equal(toTransferListSortField("date"), "date");
+    assert.equal(toTransferListSortField("folio"), "folio");
+    assert.equal(toTransferListSortField("originBranch"), "origin");
+    assert.equal(toTransferListSortField("branch"), "destination");
+    assert.equal(toTransferListSortField("requestedBy"), "requestedBy");
+    assert.equal(toTransferListSortField("status"), null);
+  });
+});
+
+describe("isTransferDeliveryIncomplete", () => {
+  it("marca null, menor que solicitado y legado parcial", () => {
+    assert.equal(isTransferDeliveryIncomplete(5, null), true);
+    assert.equal(isTransferDeliveryIncomplete(5, 3), true);
+    assert.equal(isTransferDeliveryIncomplete(5, 5), false);
+    assert.equal(
+      isTransferDeliveryIncomplete(5, 5, "partially_delivered"),
+      true,
+    );
+    assert.equal(isTransferDeliveryIncomplete(0, null), false);
   });
 });

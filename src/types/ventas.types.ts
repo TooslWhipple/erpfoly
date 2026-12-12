@@ -26,6 +26,22 @@ export type SaleStatusTab =
 export type CashierSalesTab = "all" | "pending" | "processed";
 export type CashierSalesTabCounts = Record<CashierSalesTab, number>;
 
+export type SaleListSortField =
+  | "id"
+  | "createdAt"
+  | "clientName"
+  | "sellerName"
+  | "itemCount"
+  | "totalAmount";
+
+export type SaleListSortOrder = "asc" | "desc";
+
+export type SaleFollowUpStatusFilter =
+  | "all"
+  | "empty"
+  | "expiring"
+  | "expired";
+
 export interface SaleListItem {
   id: number;
   folio: string;
@@ -42,6 +58,10 @@ export interface SaleListItem {
   itemCount: number;
   totalAmount: number;
   createdAt: string;
+  /** Fecha límite comercial de la cotización (created_at + vigencia). */
+  validUntil?: string;
+  /** Días restantes hasta validUntil; negativo si ya venció. */
+  daysUntilExpiry?: number;
 }
 
 export interface GetSalesParams {
@@ -57,6 +77,10 @@ export interface GetSalesParams {
   branch_id?: number;
   amount?: number;
   customerSupport?: boolean;
+  sortField?: SaleListSortField;
+  sortOrder?: SaleListSortOrder;
+  paymentType?: SalePaymentType;
+  followUpStatus?: SaleFollowUpStatusFilter;
 }
 
 export interface ProductSearchResult {
@@ -358,6 +382,26 @@ export interface SetDeliveryDatePayload {
   estimated_delivery_date?: string;
 }
 
+export type RedDeliverySortField =
+  | "flaggedAt"
+  | "saleCreatedAt"
+  | "folio"
+  | "daysInReview"
+  | "daysUndelivered"
+  | "totalAmount";
+
+export type RedDeliverySortOrder = "asc" | "desc";
+
+export type RedDeliveryDateRangeField = "saleCreatedAt" | "flaggedAt";
+
+export type RedDeliveryClientSegment =
+  | "all"
+  | "layaway"
+  | "withClient"
+  | "withoutClient";
+
+export type RedDeliveryPaymentType = "CASH" | "CREDIT" | "LAYAWAY";
+
 export interface RedDeliveryListItem {
   id: number;
   saleId: number;
@@ -367,12 +411,24 @@ export interface RedDeliveryListItem {
   clientName: string | null;
   saleCreatedAt: string;
   flaggedAt: string;
+  totalAmount: number;
+  paymentType: RedDeliveryPaymentType;
+  daysInReview: number;
+  daysUndelivered: number;
 }
 
 export interface GetRedDeliveriesParams {
   page: number;
   limit: number;
   search?: string;
+  sortField?: RedDeliverySortField;
+  sortOrder?: RedDeliverySortOrder;
+  saleStatus?: SaleStatus;
+  excludeCancelled?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  dateRangeField?: RedDeliveryDateRangeField;
+  clientSegment?: RedDeliveryClientSegment;
 }
 
 export interface CancelRedDeliveryPayload {

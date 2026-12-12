@@ -240,9 +240,8 @@ export const StyledMenuItem = styled(MenuItem)({
 });
 
 export const StyledTablePagination = styled(TablePagination)(({ theme }) => ({
-  border: `1px solid ${theme.palette.app.border}`,
-  borderRadius: "8px",
-  overflow: "hidden",
+  borderTop: `1px solid ${theme.palette.app.border}`,
+  borderRadius: 0,
   display: "flex",
   justifyContent: "flex-end",
   flex: "0 0 auto",

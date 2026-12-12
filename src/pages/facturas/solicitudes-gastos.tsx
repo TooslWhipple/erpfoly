@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { CalendarDays, Receipt, Wallet } from "lucide-react";
 import { Grid, Stack, Typography } from "@mui/material";
@@ -8,7 +8,7 @@ import {
   TabFilters,
   TableCrud,
 } from "@/components";
-import type { TabOption, SelectFilterOption } from "@/components/TabFilters";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type { Column, StatusChipVariant } from "@/components/TableCrud";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
@@ -40,13 +40,13 @@ const SEARCH_DEBOUNCE_MS = 300;
 type FilterTab = "all" | ExpenseRequestClassification;
 type StatusFilter = "all" | ExpenseRequestStatus;
 
-const CLASSIFICATION_TABS: TabOption[] = [
+const CLASSIFICATION_FILTER_OPTIONS = [
   { label: "Todas", value: "all" },
   { label: "Viáticos", value: "VIATICOS" },
   { label: "Solicitud de gastos", value: "SOLICITUD_GASTOS" },
 ];
 
-const STATUS_FILTER_OPTIONS: SelectFilterOption[] = [
+const STATUS_FILTER_OPTIONS = [
   { label: "Todos los estatus", value: "all" },
   { label: EXPENSE_REQUEST_STATUS_LABELS.PENDING_APPROVAL, value: "PENDING_APPROVAL" },
   { label: EXPENSE_REQUEST_STATUS_LABELS.APPROVED, value: "APPROVED" },
@@ -178,15 +178,45 @@ export default function SolicitudesGastosPage() {
     }
   }, [summaryError, summaryErrorObj, showError]);
 
-  const handleTabChange = (value: string) => {
-    setActiveTab(value as FilterTab);
-    setPage(0);
-  };
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "classification",
+        label: "Clasificación",
+        value: activeTab,
+        emptyValue: "all",
+        options: CLASSIFICATION_FILTER_OPTIONS,
+      },
+      {
+        type: "select",
+        id: "status",
+        label: "Estatus",
+        value: statusFilter,
+        emptyValue: "all",
+        options: STATUS_FILTER_OPTIONS,
+      },
+    ],
+    [activeTab, statusFilter],
+  );
 
-  const handleStatusFilterChange = (value: string) => {
-    setStatusFilter(value as StatusFilter);
-    setPage(0);
-  };
+  const handleListFiltersApply = useCallback(
+    (values: ListFilterValues) => {
+      const classification =
+        values.classification === "VIATICOS" ||
+        values.classification === "SOLICITUD_GASTOS"
+          ? values.classification
+          : "all";
+      const status =
+        typeof values.status === "string"
+          ? (values.status as StatusFilter)
+          : "all";
+      setActiveTab(classification);
+      setStatusFilter(status);
+      setPage(0);
+    },
+    [setPage],
+  );
 
   const openCreatePage = () => {
     const query =
@@ -200,11 +230,6 @@ export default function SolicitudesGastosPage() {
   const openEditPage = (row: ExpenseRequestListItem) => {
     void router.push(`/facturas/solicitudes-gastos/${row.id}`);
   };
-
-  const tabs = CLASSIFICATION_TABS.map((tab) => ({
-    ...tab,
-    count: tab.value === activeTab ? totalRows : undefined,
-  }));
 
   const columns: Column<ExpenseRequestListItem>[] = [
     {
@@ -308,20 +333,15 @@ export default function SolicitudesGastosPage() {
       </Grid>
 
       <TabFilters
-        tabs={tabs}
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        selectFilters={[
-          {
-            options: STATUS_FILTER_OPTIONS,
-            value: statusFilter,
-            onChange: handleStatusFilterChange,
-            minWidth: 190,
-          },
-        ]}
+        tabs={[]}
+        activeTab=""
+        onTabChange={() => {}}
         showSearch
         searchValue={searchInput}
         onSearchChange={setSearchInput}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
         actions={[
           {
             label: "Nuevo",

@@ -20,10 +20,8 @@ import type {
   StatusChipVariant,
 } from "@/components/TableCrud";
 import type { StatsCardData } from "@/components/StatsCard";
-import type {
-  SelectFilterConfig,
-  SelectFilterOption,
-} from "@/components/TabFilters";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
+import type { SelectFilterOption } from "@/components/TabFilters";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -263,38 +261,74 @@ export default function MercanciaDanada() {
     setSearch(debouncedSearch);
   }, [debouncedSearch, setSearch]);
 
-  const toolbarSelectFilters = useMemo((): SelectFilterConfig[] => {
-    return [
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
       {
+        type: "select",
+        id: "status",
         label: "Estatus",
         value: activeTab,
+        emptyValue: FILTER_ALL,
         options: statusOptions,
-        onChange: setActiveTab,
-        minWidth: 180,
       },
       {
+        type: "select",
+        id: "branch",
         label: "Sucursal",
         value: branchFilter,
+        emptyValue: FILTER_ALL,
         options: branchOptions,
-        onChange: setBranchFilter,
-        minWidth: 200,
       },
       {
+        type: "select",
+        id: "repairAssignee",
         label: "Proveedor / Técnico",
         value: repairAssigneeFilter,
+        emptyValue: FILTER_ALL,
         options: repairAssigneeOptions,
-        onChange: setRepairAssigneeFilter,
-        minWidth: 220,
       },
-    ];
-  }, [
-    activeTab,
-    statusOptions,
-    branchFilter,
-    branchOptions,
-    repairAssigneeFilter,
-    repairAssigneeOptions,
-  ]);
+      {
+        type: "dateRange",
+        id: "date",
+        label: "Registro",
+        dateFrom,
+        dateTo,
+      },
+    ],
+    [
+      activeTab,
+      statusOptions,
+      branchFilter,
+      branchOptions,
+      repairAssigneeFilter,
+      repairAssigneeOptions,
+      dateFrom,
+      dateTo,
+    ],
+  );
+
+  const handleListFiltersApply = useCallback((values: ListFilterValues) => {
+    const status =
+      typeof values.status === "string" ? values.status : FILTER_ALL;
+    const branch =
+      typeof values.branch === "string" ? values.branch : FILTER_ALL;
+    const repairAssignee =
+      typeof values.repairAssignee === "string"
+        ? values.repairAssignee
+        : FILTER_ALL;
+    const date =
+      values.date &&
+      typeof values.date === "object" &&
+      !Array.isArray(values.date)
+        ? values.date
+        : { dateFrom: "", dateTo: "" };
+
+    setActiveTab(status);
+    setBranchFilter(branch);
+    setRepairAssigneeFilter(repairAssignee);
+    setDateFrom(date.dateFrom);
+    setDateTo(date.dateTo);
+  }, []);
 
   const statsQueryParams = useMemo(() => {
     const params: DamagedProductStatsParams = {
@@ -563,16 +597,9 @@ export default function MercanciaDanada() {
         showSearch
         searchValue={searchInput}
         onSearchChange={handleSearchChange}
-        selectFilters={toolbarSelectFilters}
-        dateRangeFilter={{
-          label: "Registro",
-          dateFrom,
-          dateTo,
-          onChange: (range) => {
-            setDateFrom(range.startDate);
-            setDateTo(range.endDate);
-          },
-        }}
+        filterLayout="modal"
+        listFilterFields={listFilterFields}
+        onListFiltersApply={handleListFiltersApply}
         actions={[
           {
             label: "Registrar daño",

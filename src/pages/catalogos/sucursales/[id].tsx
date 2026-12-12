@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/router";
 import { Stack, Typography } from "@mui/material";
-import { Breadcrumbs, TabFilters, StatusChip } from "@/components";
+import {
+  BranchDashboard,
+  BranchTitleSwitcher,
+  Breadcrumbs,
+  StatusChip,
+  TabFilters,
+} from "@/components";
 import type { BreadcrumbItem } from "@/components/Breadcrumbs";
 import {
   SalesTab,
@@ -12,12 +18,17 @@ import {
 } from "@/components/BranchDetailTabs";
 import { getBranch } from "@/services/branchDetail.service";
 import type { Branch } from "@/types/sucursales.types";
+const TAB_ANALISIS = "analisis";
 const TAB_VENTAS = "ventas";
 const TAB_METAS = "metas";
 const TAB_PROMOCIONES = "promociones";
 const TAB_TERMINALES = "terminales";
 const TAB_CONFIGURACIONES = "configuraciones";
 const TABS = [
+  {
+    value: TAB_ANALISIS,
+    label: "Análisis",
+  },
   {
     value: TAB_VENTAS,
     label: "Ventas",
@@ -44,7 +55,7 @@ export default function BranchDetailPage() {
   const { id } = router.query;
   const branchId = Number(id);
   const [branch, setBranch] = useState<Branch | null>(null);
-  const [activeTab, setActiveTab] = useState(TAB_VENTAS);
+  const [activeTab, setActiveTab] = useState(TAB_ANALISIS);
   const loadBranch = useCallback(async () => {
     if (!branchId || isNaN(branchId)) return;
     const data = await getBranch(branchId);
@@ -73,6 +84,8 @@ export default function BranchDetailPage() {
       );
     }
     switch (activeTab) {
+      case TAB_ANALISIS:
+        return <BranchDashboard branchId={branchId} />;
       case TAB_VENTAS:
         return <SalesTab branchId={branchId} />;
       case TAB_METAS:
@@ -99,9 +112,11 @@ export default function BranchDetailPage() {
         )}
       </Stack>
 
-      <Typography variant="h2" component="h1">
-        {branch?.name ?? branch?.city ?? "Sucursal"}
-      </Typography>
+      <BranchTitleSwitcher
+        branchId={branchId}
+        name={branch?.name ?? branch?.city ?? "Sucursal"}
+        onSelect={(nextId) => router.push(`/catalogos/sucursales/${nextId}`)}
+      />
 
       <TabFilters
         tabs={TABS}

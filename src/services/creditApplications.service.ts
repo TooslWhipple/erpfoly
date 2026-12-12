@@ -200,6 +200,8 @@ export interface CreditApplicationDetailResponse {
     signatureFile?: DocumentFileReference;
     canQueryNow?: boolean;
     missingFields?: string[];
+    /** FOLY-287: approval waits for Buró only when this is true. */
+    requiredForApproval?: boolean;
   };
   faceMatch?: {
     status: "SUCCESS" | "FAILED" | "NOT_VERIFIED";

@@ -233,6 +233,7 @@ export function mapCreditApplicationDetailResponseToReviewDetail(
         : undefined,
       canQueryNow: api.creditBureau?.canQueryNow ?? false,
       missingFields: api.creditBureau?.missingFields ?? [],
+      requiredForApproval: api.creditBureau?.requiredForApproval,
     },
     faceMatch: {
       status: api.faceMatch?.status ?? "NOT_VERIFIED",

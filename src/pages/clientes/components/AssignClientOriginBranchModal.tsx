@@ -143,3 +143,7 @@ export function AssignClientOriginBranchModal({
     </SideModal>
   );
 }
+
+const AssignClientOriginBranchModalPage = () => null;
+
+export default AssignClientOriginBranchModalPage;

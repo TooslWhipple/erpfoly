@@ -105,6 +105,11 @@ export interface CreditApplicationCreditBureau {
   signatureFile?: RemoteDocumentFile;
   canQueryNow: boolean;
   missingFields: string[];
+  /**
+   * Approval needs a successful consult (`BURO_CREDITO_REQUIRED_FOR_APPROVAL` in the
+   * API, FOLY-287). Missing means an older API: treat it as required.
+   */
+  requiredForApproval?: boolean;
 }
 
 export interface BiometricItem {

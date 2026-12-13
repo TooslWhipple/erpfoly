@@ -149,7 +149,9 @@ export function CreditBureauSection({
         <Stack>
           <Typography variant="h6">Buró de Crédito</Typography>
           <Typography variant="body2" color="text.secondary">
-            Resultado obtenido de consulta de buró de crédito.
+            {creditBureau.requiredForApproval === false
+              ? "Consulta informativa: no es requisito para aprobar la solicitud."
+              : "Resultado obtenido de consulta de buró de crédito."}
           </Typography>
         </Stack>
         {showConsultButton ? (

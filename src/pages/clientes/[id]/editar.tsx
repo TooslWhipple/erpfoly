@@ -18,6 +18,7 @@ import { useClientInformationForm } from "@/hooks/useClientInformationForm";
 import { useCashClientBasicEditForm } from "@/hooks/useCashClientBasicEditForm";
 import { useQuery } from "@tanstack/react-query";
 import { getClientDetail } from "@/services/clients.service";
+import { getBranchesCatalog } from "@/services/branches.service";
 import { unwrapOrThrow } from "@/lib/axios";
 import { isCreditClient } from "@/utils/client";
 import type { CreditApplicationTabId } from "@/types/credit-application-form.types";
@@ -106,6 +107,12 @@ function CashClientBasicEdit({
 }) {
   const router = useRouter();
   const form = useCashClientBasicEditForm(clientId);
+  const { data: originBranches = [], isPending: originBranchesLoading } =
+    useQuery({
+      queryKey: ["branches", "catalog", "client-edit-origin"],
+      queryFn: () => getBranchesCatalog(),
+      staleTime: 5 * 60 * 1000,
+    });
   const breadcrumbs: BreadcrumbItem[] = [
     { label: "Clientes", href: "/clientes" },
     { label: clientName || "Detalle", href: `/clientes/${clientId}` },
@@ -144,6 +151,9 @@ function CashClientBasicEdit({
         isSecurityCodeFieldDisabled={form.isSecurityCodeFieldDisabled}
         maritalStatusOptions={[]}
         maritalStatusesLoading={false}
+        showOriginBranch
+        originBranchOptions={originBranches}
+        originBranchesLoading={originBranchesLoading}
         onFieldChange={(field, value) => form.setFieldValue(field, value)}
         onValidateSecurityCode={form.validateSecurityCode}
         onContinue={form.handleSave}
@@ -191,6 +201,12 @@ function CreditClientEdit({
   } = useFamilyRelationships();
   const { data: housingTypes = [], isPending: housingTypesLoading } =
     useHousingTypes();
+  const { data: originBranches = [], isPending: originBranchesLoading } =
+    useQuery({
+      queryKey: ["branches", "catalog", "client-edit-origin"],
+      queryFn: () => getBranchesCatalog(),
+      staleTime: 5 * 60 * 1000,
+    });
 
   const spouseFieldsEnabled = useMemo(() => {
     const selectedStatus = maritalStatuses.find(
@@ -269,6 +285,9 @@ function CreditClientEdit({
           }
           maritalStatusOptions={maritalStatuses}
           maritalStatusesLoading={maritalStatusesLoading}
+          showOriginBranch
+          originBranchOptions={originBranches}
+          originBranchesLoading={originBranchesLoading}
           onFieldChange={(field, value) => {
             if (
               isKycVerified &&

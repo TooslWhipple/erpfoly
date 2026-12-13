@@ -8,6 +8,11 @@ import type {
 } from "@/types/credit-application-form.types";
 import { Card } from "./styles";
 
+interface OriginBranchOption {
+  id: number;
+  name: string;
+}
+
 interface BasicInformationTabProps {
   values: BasicInformationFormValues;
   errors: BasicInformationFormErrors;
@@ -24,6 +29,10 @@ interface BasicInformationTabProps {
   saving: boolean;
   /** Contado: same contact layout, hide birth/marital/CURP/RFC. */
   variant?: "full" | "cash";
+  /** Muestra selector de sucursal de origen (perfil cliente / edición). */
+  showOriginBranch?: boolean;
+  originBranchOptions?: OriginBranchOption[];
+  originBranchesLoading?: boolean;
 }
 
 export function BasicInformationTab({
@@ -41,6 +50,9 @@ export function BasicInformationTab({
   onContinue,
   saving,
   variant = "full",
+  showOriginBranch = false,
+  originBranchOptions = [],
+  originBranchesLoading = false,
 }: BasicInformationTabProps) {
   const isCash = variant === "cash";
 
@@ -156,6 +168,34 @@ export function BasicInformationTab({
               />
             </Grid>
           </>
+        ) : null}
+        {showOriginBranch ? (
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <FormTextField
+              select
+              fullWidth
+              label="Sucursal de origen"
+              value={values.originBranchId ?? ""}
+              onChange={(event) =>
+                onFieldChange("originBranchId", event.target.value)
+              }
+              error={Boolean(errors.originBranchId)}
+              helperText={
+                errors.originBranchId ??
+                "Dato administrativo; no restringe operaciones en otras sucursales."
+              }
+              disabled={originBranchesLoading || saving}
+            >
+              <MenuItem value="">
+                {originBranchesLoading ? "Cargando..." : "Sin asignar"}
+              </MenuItem>
+              {originBranchOptions.map((item) => (
+                <MenuItem key={item.id} value={String(item.id)}>
+                  {item.name}
+                </MenuItem>
+              ))}
+            </FormTextField>
+          </Grid>
         ) : null}
         <Grid size={{ xs: 12 }}>
           <Typography variant="h6">Datos de contacto</Typography>

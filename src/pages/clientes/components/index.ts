@@ -17,6 +17,8 @@ export type { PaymentRowOptionsMenuProps } from "./PaymentRowOptionsMenu";
 export { InformationTab } from "./InformationTab";
 export { MovementsTable } from "./MovementsTable";
 export type { MovementsTableProps } from "./MovementsTable";
+export { AssignClientOriginBranchModal } from "./AssignClientOriginBranchModal";
+export type { AssignClientOriginBranchModalProps } from "./AssignClientOriginBranchModal";
 
 const ComponentsIndexPage = () => null;
 

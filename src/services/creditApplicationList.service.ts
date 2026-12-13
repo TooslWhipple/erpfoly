@@ -47,7 +47,11 @@ export interface CreditApplicationListItem {
   applicationTypeCode: string | null;
   applicationTypeName: string | null;
   approvedCreditLineAmount: number | null;
+  originBranch: { id: number; name: string } | null;
 }
+
+/** `0` = solicitudes sin sucursal de origen asignada. */
+export const CREDIT_APPLICATION_ORIGIN_BRANCH_UNASSIGNED = 0;
 
 export interface GetCreditApplicationsParams {
   page: number;
@@ -59,6 +63,7 @@ export interface GetCreditApplicationsParams {
   applicationTypeCode?: CreditApplicationTypeCode;
   dateFrom?: string;
   dateTo?: string;
+  origin_branch_id?: number;
 }
 
 export type GetCreditApplicationsResponse =

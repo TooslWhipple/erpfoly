@@ -179,6 +179,7 @@ export function mapCreditApplicationDetailResponseToReviewDetail(
       email: basicInformation.email ?? "",
       whatsapp: basicInformation.phoneNumber ?? "",
       whatsappValidated: Boolean(basicInformation.phoneVerifiedAt),
+      originBranchName: basicInformation.originBranch?.name ?? "",
     },
     address: {
       postalCode: address.postalCode ?? "",

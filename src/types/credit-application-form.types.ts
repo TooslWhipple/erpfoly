@@ -20,6 +20,8 @@ export interface BasicInformationFormValues {
   email: string;
   whatsappNumber: string;
   securityCode: string;
+  /** Sucursal de origen administrativa (id como string para FormSelect). */
+  originBranchId?: string;
 }
 
 export interface BasicInformationFormErrors {
@@ -33,6 +35,7 @@ export interface BasicInformationFormErrors {
   email?: string;
   whatsappNumber?: string;
   securityCode?: string;
+  originBranchId?: string;
 }
 
 export interface CreditApplicationBiometricsData {

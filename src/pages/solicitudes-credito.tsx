@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/router";
 import { Button, Stack, Typography } from "@mui/material";
 import numeral from "numeral";
+import { useQuery } from "@tanstack/react-query";
 import { Title, TabFilters, TableCrud, ConfirmModal } from "@/components";
 import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import type {
@@ -17,6 +18,7 @@ import { getApiErrorMessage } from "@/lib/axios";
 import {
   getCreditApplications,
   bulkDeleteCreditApplications,
+  CREDIT_APPLICATION_ORIGIN_BRANCH_UNASSIGNED,
   type CreditApplicationListItem,
   type CreditApplicationListStatusTab,
   type CreditApplicationSortField,
@@ -25,6 +27,7 @@ import {
   type CreditApplicationStatusTabCounts,
   type CreditApplicationTypeCode,
 } from "@/services/creditApplicationList.service";
+import { getBranchesCatalog } from "@/services/branches.service";
 import { formatDate } from "@/utils/date";
 import {
   CREDIT_APPLICATIONS_READ,
@@ -32,6 +35,10 @@ import {
 } from "@/lib/permissions";
 
 const SEARCH_DEBOUNCE_MS = 300;
+const ORIGIN_BRANCH_FILTER_ALL = "";
+const ORIGIN_BRANCH_FILTER_UNASSIGNED = String(
+  CREDIT_APPLICATION_ORIGIN_BRANCH_UNASSIGNED,
+);
 
 const EMPTY_STATUS_COUNTS: CreditApplicationStatusTabCounts = {
   all: 0,
@@ -45,12 +52,12 @@ const STATUS_FILTER_OPTIONS: Array<{
   label: string;
   value: CreditApplicationListStatusTab;
 }> = [
-  { label: "Todas", value: "all" },
-  { label: "Borradores", value: "draft" },
-  { label: "Pendiente", value: "in_review" },
-  { label: "Aceptadas", value: "approved" },
-  { label: "Rechazadas", value: "rejected" },
-];
+    { label: "Todas", value: "all" },
+    { label: "Borradores", value: "draft" },
+    { label: "Pendiente", value: "in_review" },
+    { label: "Aceptadas", value: "approved" },
+    { label: "Rechazadas", value: "rejected" },
+  ];
 
 const STATUS_CHIP_LABELS: Record<CreditApplicationStatus, string> = {
   DRAFT: "Borrador",
@@ -62,14 +69,14 @@ const STATUS_CHIP_LABELS: Record<CreditApplicationStatus, string> = {
 };
 
 const STATUS_CHIP_VARIANTS: Record<CreditApplicationStatus, StatusChipVariant> =
-  {
-    DRAFT: "default",
-    SUBMITTED: "default",
-    IN_REVIEW: "default",
-    APPROVED: "success",
-    REJECTED: "error",
-    CANCELLED: "error",
-  };
+{
+  DRAFT: "default",
+  SUBMITTED: "default",
+  IN_REVIEW: "default",
+  APPROVED: "success",
+  REJECTED: "error",
+  CANCELLED: "error",
+};
 
 const TIPO_CHIP_LABELS: Record<CreditApplicationTypeCode, string> = {
   NEW: "Nuevo",
@@ -77,10 +84,10 @@ const TIPO_CHIP_LABELS: Record<CreditApplicationTypeCode, string> = {
 };
 
 const TIPO_CHIP_VARIANTS: Record<CreditApplicationTypeCode, StatusChipVariant> =
-  {
-    NEW: "nuevo",
-    LINE_INCREASE: "aumento",
-  };
+{
+  NEW: "nuevo",
+  LINE_INCREASE: "aumento",
+};
 
 function isIncompleteDraft(row: CreditApplicationListItem): boolean {
   return (
@@ -106,11 +113,20 @@ export default function SolicitudesCredito() {
   const [applicationType, setApplicationType] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [originBranchFilter, setOriginBranchFilter] = useState(
+    ORIGIN_BRANCH_FILTER_ALL,
+  );
   const [selectedRowKeys, setSelectedRowKeys] = useState<
     Set<string | number>
   >(new Set());
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ["branches", "catalog", "credit-applications-list-filter"],
+    queryFn: () => getBranchesCatalog(),
+    staleTime: 5 * 60 * 1000,
+  });
 
   const listExtraParams = useMemo(() => {
     const params: {
@@ -120,6 +136,7 @@ export default function SolicitudesCredito() {
       applicationTypeCode?: CreditApplicationTypeCode;
       dateFrom?: string;
       dateTo?: string;
+      origin_branch_id?: number;
     } = {
       sortField,
       sortOrder,
@@ -136,8 +153,19 @@ export default function SolicitudesCredito() {
     if (dateTo) {
       params.dateTo = dateTo;
     }
+    if (originBranchFilter !== ORIGIN_BRANCH_FILTER_ALL) {
+      params.origin_branch_id = Number(originBranchFilter);
+    }
     return params;
-  }, [statusFilter, sortField, sortOrder, applicationType, dateFrom, dateTo]);
+  }, [
+    statusFilter,
+    sortField,
+    sortOrder,
+    applicationType,
+    dateFrom,
+    dateTo,
+    originBranchFilter,
+  ]);
 
   const {
     data: solicitudes,
@@ -172,12 +200,16 @@ export default function SolicitudesCredito() {
             : undefined,
         applicationTypeCode:
           params.applicationTypeCode === "NEW" ||
-          params.applicationTypeCode === "LINE_INCREASE"
+            params.applicationTypeCode === "LINE_INCREASE"
             ? params.applicationTypeCode
             : undefined,
         dateFrom:
           typeof params.dateFrom === "string" ? params.dateFrom : undefined,
         dateTo: typeof params.dateTo === "string" ? params.dateTo : undefined,
+        origin_branch_id:
+          typeof params.origin_branch_id === "number"
+            ? params.origin_branch_id
+            : undefined,
       }),
     initialPage: 0,
     initialRowsPerPage: 10,
@@ -220,12 +252,20 @@ export default function SolicitudesCredito() {
     applicationType,
     dateFrom,
     dateTo,
+    originBranchFilter,
     setPage,
   ]);
 
   useEffect(() => {
     setSelectedRowKeys(new Set());
-  }, [statusFilter, debouncedSearch, applicationType, dateFrom, dateTo]);
+  }, [
+    statusFilter,
+    debouncedSearch,
+    applicationType,
+    dateFrom,
+    dateTo,
+    originBranchFilter,
+  ]);
 
   const handleSortChange = useCallback(
     (field: string, order: CreditApplicationSortOrder) => {
@@ -233,6 +273,17 @@ export default function SolicitudesCredito() {
       setSortOrder(order);
     },
     [],
+  );
+
+  const branchFilterOptions = useMemo(
+    () => [
+      { label: "Sin sucursal asignada", value: ORIGIN_BRANCH_FILTER_UNASSIGNED },
+      ...branches.map((branch) => ({
+        label: branch.name,
+        value: String(branch.id),
+      })),
+    ],
+    [branches],
   );
 
   const listFilterFields: ListFilterField[] = useMemo(
@@ -258,6 +309,14 @@ export default function SolicitudesCredito() {
         ],
       },
       {
+        type: "select",
+        id: "originBranch",
+        label: "Sucursal de origen",
+        value: originBranchFilter,
+        emptyValue: ORIGIN_BRANCH_FILTER_ALL,
+        options: branchFilterOptions,
+      },
+      {
         type: "dateRange",
         id: "requestedAt",
         label: "Fecha de solicitud",
@@ -265,7 +324,15 @@ export default function SolicitudesCredito() {
         dateTo,
       },
     ],
-    [statusFilter, applicationType, dateFrom, dateTo, statusSelectOptions],
+    [
+      statusFilter,
+      applicationType,
+      originBranchFilter,
+      dateFrom,
+      dateTo,
+      statusSelectOptions,
+      branchFilterOptions,
+    ],
   );
 
   const handleListFiltersApply = useCallback((values: ListFilterValues) => {
@@ -274,15 +341,20 @@ export default function SolicitudesCredito() {
         ? (values.status as CreditApplicationListStatusTab)
         : "all";
     const type = typeof values.type === "string" ? values.type : "all";
+    const origin =
+      typeof values.originBranch === "string"
+        ? values.originBranch
+        : ORIGIN_BRANCH_FILTER_ALL;
     const date =
       values.requestedAt &&
-      typeof values.requestedAt === "object" &&
-      !Array.isArray(values.requestedAt)
+        typeof values.requestedAt === "object" &&
+        !Array.isArray(values.requestedAt)
         ? values.requestedAt
         : { dateFrom: "", dateTo: "" };
 
     setStatusFilter(status);
     setApplicationType(type);
+    setOriginBranchFilter(origin);
     setDateFrom(date.dateFrom);
     setDateTo(date.dateTo);
   }, []);
@@ -336,18 +408,9 @@ export default function SolicitudesCredito() {
       sortable: true,
     },
     {
-      id: "status",
-      label: "Estatus",
-      size: "sm",
-      type: "chip",
-      chipLabelMap: STATUS_CHIP_LABELS,
-      chipVariantMap: STATUS_CHIP_VARIANTS,
-      sortable: true,
-    },
-    {
       id: "fullName",
       label: "Nombre",
-      size: "lg",
+      size: "xl",
       truncate: true,
       sortable: true,
       format: (value, row) => {
@@ -378,16 +441,18 @@ export default function SolicitudesCredito() {
     {
       id: "requestedAt",
       label: "Solicitado",
-      size: "md",
+      size: "lg",
       sortable: true,
       format: (value) => formatDate(String(value ?? ""), "datetimeShort12h"),
     },
     {
-      id: "formattedAddress",
-      label: "Domicilio",
-      size: "xl",
-      truncate: true,
-      format: (value) => (value == null || value === "" ? "—" : String(value)),
+      id: "status",
+      label: "Estatus",
+      size: "sm",
+      type: "chip",
+      chipLabelMap: STATUS_CHIP_LABELS,
+      chipVariantMap: STATUS_CHIP_VARIANTS,
+      sortable: true,
     },
     {
       id: "applicationTypeCode",
@@ -396,6 +461,20 @@ export default function SolicitudesCredito() {
       type: "chip",
       chipLabelMap: TIPO_CHIP_LABELS,
       chipVariantMap: TIPO_CHIP_VARIANTS,
+    },
+    {
+      id: "originBranch",
+      label: "Sucursal",
+      size: "xl",
+      truncate: true,
+      format: (_value, row) => row.originBranch?.name?.trim() || "—",
+    },
+    {
+      id: "formattedAddress",
+      label: "Domicilio",
+      size: "xl",
+      truncate: true,
+      format: (value) => (value == null || value === "" ? "—" : String(value)),
     },
     {
       id: "approvedCreditLineAmount",
@@ -498,9 +577,8 @@ export default function SolicitudesCredito() {
         }}
         loading={deleteLoading}
         title="Eliminar borradores"
-        description={`Se eliminarán ${selectedRowKeys.size} borrador${
-          selectedRowKeys.size === 1 ? "" : "es"
-        }. Esta acción no se puede deshacer.`}
+        description={`Se eliminarán ${selectedRowKeys.size} borrador${selectedRowKeys.size === 1 ? "" : "es"
+          }. Esta acción no se puede deshacer.`}
         confirmLabel="Eliminar"
         cancelLabel="Cancelar"
         type="error"

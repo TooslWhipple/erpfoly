@@ -858,9 +858,12 @@ export function SaleBuilder({
     if (!selectedClient) return;
 
     try {
+      const originBranchId =
+        activeSessionQuery.data?.branch_id ?? principalBranchId ?? null;
       const result = await createCreditApplicationFromIntake(
         payload,
         selectedClient.id,
+        originBranchId,
       );
       showSuccess(
         `Solicitud de crédito ${result.folio} creada para ${selectedClient.fullName}.`,

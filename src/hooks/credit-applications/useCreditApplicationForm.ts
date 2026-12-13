@@ -65,6 +65,7 @@ const EMPTY_BASIC_INFORMATION_VALUES: BasicInformationFormValues = {
   email: "",
   whatsappNumber: "",
   securityCode: "",
+  originBranchId: "",
 };
 
 const EMPTY_FAMILY_VALUES: FamilyTabValues = {
@@ -225,6 +226,10 @@ function mapCreditApplicationToFormValues(
     securityCode: creditApplication.basicInformation.phoneVerifiedAt
       ? VERIFIED_SECURITY_CODE_VALUE
       : "",
+    originBranchId:
+      creditApplication.basicInformation.originBranch?.id != null
+        ? String(creditApplication.basicInformation.originBranch.id)
+        : "",
   };
 
   const family: FamilyTabValues = {

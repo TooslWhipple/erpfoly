@@ -48,6 +48,7 @@ const EMPTY_BASIC: BasicInformationFormValues = {
   email: "",
   whatsappNumber: "",
   securityCode: "",
+  originBranchId: "",
 };
 
 const EMPTY_FAMILY: FamilyTabValues = {

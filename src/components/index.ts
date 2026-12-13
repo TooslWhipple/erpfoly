@@ -266,6 +266,8 @@ export type { MonthlySalesGoalsModalProps } from "./Sellers";
 export { SellerPeriodSelect } from "./Sellers";
 export type { SellerPeriodSelectProps } from "./Sellers";
 export { CreditApplicationIntakeModal } from "./CreditApplicationIntakeModal";
+export { CreditApplicationOriginBranchModal } from "./CreditApplicationOriginBranchModal";
+export type { CreditApplicationOriginBranchModalProps } from "./CreditApplicationOriginBranchModal";
 export { ProductCodeScannerDialog } from "./ProductCodeScannerDialog";
 export type { ProductCodeScannerDialogProps } from "./ProductCodeScannerDialog";
 export {

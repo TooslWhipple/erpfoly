@@ -1,4 +1,9 @@
-import { get, type ApiResult, type PaginatedRowsResponse } from "@/lib/axios";
+import {
+  get,
+  post,
+  type ApiResult,
+  type PaginatedRowsResponse,
+} from "@/lib/axios";
 import { buildListUrl } from "@/lib/apiHelpers";
 import type {
   ActivityLogEntry,
@@ -364,6 +369,40 @@ export async function getInventoryActivity(
     },
     error: null,
   };
+}
+
+export type InventoryAdjustmentReason =
+  | "LABELING_ERROR"
+  | "WRONG_FULFILLMENT"
+  | "SURPLUS_MERCHANDISE"
+  | "DISASSEMBLY"
+  | "OTHER";
+
+export interface ManualInventoryAdjustmentPayload {
+  productId: number;
+  branchId: number;
+  field: "existence";
+  delta: number;
+  reason: InventoryAdjustmentReason;
+  notes: string;
+}
+
+export interface ManualInventoryAdjustmentResult {
+  historyId: number;
+  actuallyApplied: number;
+  previousValue: number;
+  newValue: number;
+  accountingStatus: "pending" | "posted" | "failed";
+  inventory: { productId: number; branchId: number };
+}
+
+export async function createManualInventoryAdjustment(
+  payload: ManualInventoryAdjustmentPayload,
+): Promise<ApiResult<ManualInventoryAdjustmentResult>> {
+  return post<ManualInventoryAdjustmentResult>(
+    `${INVENTORY_BASE}/adjustments`,
+    payload,
+  );
 }
 
 /**

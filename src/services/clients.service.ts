@@ -74,6 +74,7 @@ export interface Client {
   biometricsPending?: boolean;
   addresses: ClientAddressItem[];
   primaryAddressFormatted: string | null;
+  originBranch: { id: number; name: string } | null;
   rfc?: string | null;
   businessName?: string | null;
   taxRegimeId?: number | null;
@@ -88,14 +89,19 @@ export interface Client {
 export type ClientSortField = "fullName" | "id";
 export type ClientSortOrder = "asc" | "desc";
 
+/** `0` = clientes sin sucursal de origen asignada. */
+export const CLIENT_ORIGIN_BRANCH_UNASSIGNED = 0;
+
 export interface GetClientsParams {
   page: number;
   limit: number;
   search?: string;
   status?: ClientStatus;
   client_id?: number;
+  client_type?: ClientType;
   sortField?: ClientSortField;
   sortOrder?: ClientSortOrder;
+  origin_branch_id?: number;
 }
 
 export type GetClientsResponse = PaginatedRowsResponse<Client>;
@@ -127,6 +133,19 @@ export async function getClientDetail(
   clientId: number
 ): Promise<ApiResult<ClientDetailHeader>> {
   return get<ClientDetailHeader>(`${BASE}/${clientId}/detail`);
+}
+
+export async function updateClientOriginBranch(
+  clientId: number,
+  originBranchId: number,
+): Promise<
+  ApiResult<{
+    success: true;
+    message: string;
+    originBranch: { id: number; name: string };
+  }>
+> {
+  return patch(`${BASE}/${clientId}/origin-branch`, { originBranchId });
 }
 
 export interface EnrollClientBiometricsPayload {
@@ -245,6 +264,10 @@ export function buildClientSectionPayload(
         payload.basicInformation.maritalStatus,
         10
       );
+      const originBranchId = Number.parseInt(
+        payload.basicInformation.originBranchId ?? "",
+        10,
+      );
       return {
         basicInformation: {
           firstName: payload.basicInformation.firstName.trim(),
@@ -258,6 +281,9 @@ export function buildClientSectionPayload(
           rfc: payload.basicInformation.rfc.trim(),
           email: payload.basicInformation.email.trim(),
           whatsappNumber: payload.basicInformation.whatsappNumber.trim(),
+          ...(Number.isFinite(originBranchId) && originBranchId > 0
+            ? { originBranchId }
+            : {}),
         },
       };
     }

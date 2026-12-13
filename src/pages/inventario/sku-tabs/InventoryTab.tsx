@@ -16,9 +16,17 @@ export interface InventoryTabProps {
     summary: InventorySummary;
     branchInventory: BranchInventory[];
     loading: boolean;
+    canManualAdjust?: boolean;
+    onManualAdjust?: (row: BranchInventory) => void;
 }
 
-export function InventoryTab({ summary, branchInventory, loading }: InventoryTabProps) {
+export function InventoryTab({
+    summary,
+    branchInventory,
+    loading,
+    canManualAdjust = false,
+    onManualAdjust,
+}: InventoryTabProps) {
     return (
         <Stack spacing={3}>
             <Grid container spacing={2} alignItems="stretch">
@@ -69,7 +77,12 @@ export function InventoryTab({ summary, branchInventory, loading }: InventoryTab
                 subtitle="Distribución de existencias en cada ubicación"
                 showEditButton={false}
             >
-                <InventoryByBranchTable data={branchInventory} loading={loading} />
+                <InventoryByBranchTable
+                    data={branchInventory}
+                    loading={loading}
+                    canManualAdjust={canManualAdjust}
+                    onManualAdjust={onManualAdjust}
+                />
             </ProductInfoCard>
         </Stack>
     );

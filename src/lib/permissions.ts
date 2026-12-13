@@ -26,6 +26,7 @@ export type PermissionModule =
   | "traspasos.incidencias"
   | "solicitudes_descuento"
   | "inventario"
+  | "inventario.ajuste_manual"
   | "inventario.mercancia_danada"
   | "inventario.hojas_recuperacion"
   | "inventario.inventario_fisico"
@@ -170,6 +171,12 @@ export const INVENTORY_CREATE = INVENTORY_PERMISSIONS.create;
 export const INVENTORY_READ = INVENTORY_PERMISSIONS.read;
 export const INVENTORY_UPDATE = INVENTORY_PERMISSIONS.update;
 export const INVENTORY_DELETE = INVENTORY_PERMISSIONS.delete;
+
+/** Ajuste manual desde detalle SKU (Auditor General / Administrador). */
+export const INVENTORY_MANUAL_ADJUST_PERMISSIONS = createCrudPermissions(
+  "inventario.ajuste_manual",
+);
+export const INVENTORY_MANUAL_ADJUST = INVENTORY_MANUAL_ADJUST_PERMISSIONS.update;
 
 export const DAMAGED_INVENTORY_PERMISSIONS = createCrudPermissions("inventario.mercancia_danada");
 export const DAMAGED_INVENTORY_CREATE = DAMAGED_INVENTORY_PERMISSIONS.create;
@@ -521,6 +528,7 @@ export const PERMISSIONS_BY_MODULE = {
   },
   inventory: {
     inventory: Object.values(INVENTORY_PERMISSIONS),
+    manualAdjust: Object.values(INVENTORY_MANUAL_ADJUST_PERMISSIONS),
     damagedInventory: Object.values(DAMAGED_INVENTORY_PERMISSIONS),
     recoverySheets: Object.values(RECOVERY_SHEETS_PERMISSIONS),
     physicalInventory: Object.values(PHYSICAL_INVENTORY_PERMISSIONS),

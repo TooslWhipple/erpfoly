@@ -11,6 +11,7 @@ export interface CreditApplicationBasicInfo {
   email: string;
   whatsapp: string;
   whatsappValidated: boolean;
+  originBranchName: string;
 }
 
 export interface CreditApplicationNeighborhood {

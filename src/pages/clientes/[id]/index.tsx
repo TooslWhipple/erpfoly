@@ -1,13 +1,23 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { Skeleton, Typography, Button, Stack, Divider, Avatar, Box } from "@mui/material";
+import {
+  Skeleton,
+  Typography,
+  Button,
+  Stack,
+  Divider,
+  Avatar,
+  Box,
+  IconButton,
+} from "@mui/material";
 import numeral from "numeral";
-import { FileText, Fingerprint, Plus } from "lucide-react";
+import { FileText, Fingerprint, Pencil, Plus } from "lucide-react";
 import { Breadcrumbs, CreditLimitBar, StatusChip, TabFilters } from "@/components";
 import type { BreadcrumbItem } from "@/components/Breadcrumbs";
 import {
   ActivityTab,
   AccountStatementModal,
+  AssignClientOriginBranchModal,
   ClientDetailActions,
   DeactivateClientModal,
   MovementsTab,
@@ -39,7 +49,7 @@ import {
 } from "@/utils/clientPaymentAccess";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { usePermissions } from "@/hooks/usePermissions";
-import { CUSTOMERS_DELETE } from "@/lib/permissions";
+import { CUSTOMERS_DELETE, CUSTOMERS_UPDATE } from "@/lib/permissions";
 import type { ClientStatus, ClientType } from "@/types/clientes.types";
 import {
   CLIENT_STATUS_LABELS,
@@ -168,6 +178,7 @@ export default function ClientDetailPage() {
   const [deactivateModalOpen, setDeactivateModalOpen] = useState(false);
   const [statementModalOpen, setStatementModalOpen] = useState(false);
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
+  const [originBranchModalOpen, setOriginBranchModalOpen] = useState(false);
   const numericClientId =
     typeof id === "string" && Number.isFinite(Number(id)) ? Number(id) : null;
 
@@ -340,6 +351,10 @@ export default function ClientDetailPage() {
   const clientStatus = (header.status ?? "active") as ClientStatus;
   const clientIsActive = isClientActive(clientStatus);
   const canDeactivateClient = hasPermission(CUSTOMERS_DELETE);
+  const canEditOriginBranch = hasPermission(CUSTOMERS_UPDATE);
+  const originBranchLabel = header.originBranch?.name?.trim()
+    ? `Sucursal: ${header.originBranch.name}`
+    : "Sin sucursal";
 
   const handleAddPaymentClick = async () => {
     if (!clientIsActive) {
@@ -452,7 +467,7 @@ export default function ClientDetailPage() {
               <Typography variant="h5" fontWeight={700}>
                 {header.fullName}
               </Typography>
-              <Stack direction="row" spacing={1.5} alignItems="center">
+              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
                 <StatusChip
                   label={CLIENT_STATUS_LABELS[clientStatus]}
                   variant={CLIENT_STATUS_VARIANTS[clientStatus]}
@@ -463,6 +478,23 @@ export default function ClientDetailPage() {
                   variant={clientType === "CREDIT" ? "warning" : "info"}
                   size="small"
                 />
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <StatusChip
+                    label={originBranchLabel}
+                    variant="default"
+                    size="small"
+                  />
+                  {canEditOriginBranch ? (
+                    <IconButton
+                      size="small"
+                      aria-label="Editar sucursal de origen"
+                      onClick={() => setOriginBranchModalOpen(true)}
+                      sx={{ width: 28, height: 28 }}
+                    >
+                      <Pencil size={14} />
+                    </IconButton>
+                  ) : null}
+                </Stack>
               </Stack>
               {isCreditClient && (
                 <Typography variant="body2" color="text.secondary">
@@ -574,6 +606,12 @@ export default function ClientDetailPage() {
             queryKey: ["clients", "detail", numericClientId],
           });
         }}
+      />
+      <AssignClientOriginBranchModal
+        open={originBranchModalOpen}
+        clientId={header.id}
+        currentBranchId={header.originBranch?.id ?? null}
+        onClose={() => setOriginBranchModalOpen(false)}
       />
       <Divider />
       <Stack

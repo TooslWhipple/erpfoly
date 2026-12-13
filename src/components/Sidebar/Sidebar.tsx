@@ -16,6 +16,7 @@ import {
   UserRole,
 } from "./styles";
 import { CreditApplicationIntakeModal } from "@/components/CreditApplicationIntakeModal";
+import { CreditApplicationOriginBranchModal } from "@/components/CreditApplicationOriginBranchModal";
 import { SupplierSelectionModal } from "@/components/SupplierSelectionModal";
 import {
   CREDIT_APPLICATIONS_CREATE,
@@ -27,6 +28,7 @@ import { logoutToLogin } from "@/lib/authSession";
 import NotificationInbox from "@/components/NotificationInbox/NotificationInbox";
 import { CashInDrawerWidget } from "@/components/CashRegister";
 import { createCreditApplicationFromIntake } from "@/services/creditApplications.service";
+import { getBranchesCatalog } from "@/services/branches.service";
 import type { CreditApplicationBiometricsData } from "@/types/credit-application-form.types";
 import type { Supplier } from "@/types/pedidos.types";
 import { NAV_ITEMS } from "./sidebarNav.config";
@@ -52,6 +54,8 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     getInitialOpenMenus(router.pathname, visibleNavItems)
   );
   const [intakeModalOpen, setIntakeModalOpen] = useState(false);
+  const [originBranchModalOpen, setOriginBranchModalOpen] = useState(false);
+  const [originBranchId, setOriginBranchId] = useState<number | null>(null);
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
 
   useEffect(() => {
@@ -107,16 +111,44 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     }));
   };
 
-  const handleOpenNewCreditApplicationIntake = () => {
+  const openIntakeWithBranch = (branchId: number) => {
+    setOriginBranchId(branchId);
+    setOriginBranchModalOpen(false);
+    setIntakeModalOpen(true);
+  };
+
+  const handleOpenNewCreditApplicationIntake = async () => {
     if (isDrawerNav) {
       onClose();
     }
-    setIntakeModalOpen(true);
+    try {
+      const branches = await getBranchesCatalog();
+      if (branches.length === 1) {
+        openIntakeWithBranch(branches[0].id);
+        return;
+      }
+      const principal = user?.principalBranchId ?? null;
+      if (branches.length === 0 && principal != null) {
+        openIntakeWithBranch(principal);
+        return;
+      }
+      setOriginBranchModalOpen(true);
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : "No se pudieron cargar las sucursales.",
+      );
+    }
   };
 
   const handleIntakeFinalize = async (payload: CreditApplicationBiometricsData) => {
     try {
-      const result = await createCreditApplicationFromIntake(payload);
+      const result = await createCreditApplicationFromIntake(
+        payload,
+        undefined,
+        originBranchId,
+      );
       await router.push(`/solicitudes-credito/${result.id}`);
     } catch (err) {
       showError(
@@ -243,6 +275,13 @@ export function Sidebar({ open, onClose }: SidebarProps) {
           </IconButton>
         </UserProfileContainer>
       </StyledDrawer>
+
+      <CreditApplicationOriginBranchModal
+        open={originBranchModalOpen}
+        onClose={() => setOriginBranchModalOpen(false)}
+        initialBranchId={user?.principalBranchId ?? null}
+        onConfirm={(branch) => openIntakeWithBranch(branch.id)}
+      />
 
       <CreditApplicationIntakeModal
         open={intakeModalOpen}

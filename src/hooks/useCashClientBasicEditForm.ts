@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   getClientInformationSection,
   updateClientInformationSection,
+  updateClientOriginBranch,
 } from "@/services/clients.service";
 import { sendClientOtp, verifyClientOtp } from "@/services/clientOtp.service";
 import { getApiErrorMessage, unwrapOrThrow } from "@/lib/axios";
@@ -29,6 +30,7 @@ const EMPTY: BasicInformationFormValues = {
   email: "",
   whatsappNumber: "",
   securityCode: "",
+  originBranchId: "",
 };
 
 export function useCashClientBasicEditForm(clientId: number) {
@@ -60,12 +62,16 @@ export function useCashClientBasicEditForm(clientId: number) {
           email?: string;
           phoneNumber?: string;
           phoneVerifiedAt?: string | Date | null;
+          originBranchId?: number | null;
+          originBranch?: { id: number; name: string } | null;
         };
         if (cancelled) return;
         const phone = (data.phoneNumber ?? "").trim();
         // Existing on-file phone is treated as verified (same as credit edit).
         const phoneIsVerified =
           Boolean(data.phoneVerifiedAt) || phone.length > 0;
+        const originBranchId =
+          data.originBranchId ?? data.originBranch?.id ?? null;
         setInitialPhone(phone);
         setValues({
           ...EMPTY,
@@ -75,6 +81,7 @@ export function useCashClientBasicEditForm(clientId: number) {
           email: data.email ?? "",
           whatsappNumber: phone,
           securityCode: phoneIsVerified ? VERIFIED_SECURITY_CODE_VALUE : "",
+          originBranchId: originBranchId != null ? String(originBranchId) : "",
         });
         setIsSecurityCodeValid(phoneIsVerified ? true : null);
         setErrors({});
@@ -247,6 +254,12 @@ export function useCashClientBasicEditForm(clientId: number) {
         },
       });
       unwrapOrThrow(result);
+      const originBranchId = Number.parseInt(values.originBranchId ?? "", 10);
+      if (Number.isFinite(originBranchId) && originBranchId > 0) {
+        unwrapOrThrow(
+          await updateClientOriginBranch(clientId, originBranchId),
+        );
+      }
       showSuccess(result.data?.message ?? "Información actualizada.");
       setInitialPhone(values.whatsappNumber.trim());
       return true;

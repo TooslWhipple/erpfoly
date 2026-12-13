@@ -114,6 +114,7 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"inventario-inventario-fisico-confirmar": "inventario.inventario_fisico",
 	"inventario-inventario-fisico-detalle": "inventario.inventario_fisico",
 	"inventario-liquidaciones": "inventario.liquidaciones",
+	"inventario-ajuste-manual": "inventario.ajuste_manual",
 	"recepcion-mercancias": "recepcion_mercancias",
 	"costeos": "costeos",
 	"entregas": "entregas",

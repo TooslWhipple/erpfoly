@@ -20,7 +20,10 @@ import type {
 } from "@/types/inventario.types";
 import type { TabItem } from "@/components/Tabs";
 import { Button, Stack, Typography, Skeleton } from "@mui/material";
-import { PrintProductLabelsModal } from "@/components/InventoryDetail";
+import {
+  ManualInventoryAdjustmentModal,
+  PrintProductLabelsModal,
+} from "@/components/InventoryDetail";
 import {
   InventoryTab,
   ActivityTab,
@@ -35,6 +38,9 @@ import {
 } from "@/services/inventory.service";
 import { updateProductBranchesAvailability } from "@/services/productos.service";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
+import { usePermissions } from "@/hooks/usePermissions";
+import { INVENTORY_MANUAL_ADJUST } from "@/lib/permissions";
+import { ROLE_CODES } from "@/constants/role-codes";
 
 const EMPTY_SUMMARY: InventorySummary = {
   inStock: 0,
@@ -75,6 +81,10 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
   const router = useRouter();
   const showError = useSnackbarStore((s) => s.showError);
   const showSuccess = useSnackbarStore((s) => s.showSuccess);
+  const { hasPermission, hasRole } = usePermissions();
+  const canManualAdjust =
+    hasPermission(INVENTORY_MANUAL_ADJUST) ||
+    hasRole(ROLE_CODES.ADMINISTRADOR);
   const [activeTab, setActiveTab] = useState("inventory");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -93,6 +103,8 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
   const [salesBranches, setSalesBranches] = useState<SalesBranchConfig[]>([]);
   const [savingBranchIds, setSavingBranchIds] = useState<string[]>([]);
   const [printLabelsOpen, setPrintLabelsOpen] = useState(false);
+  const [adjustModalOpen, setAdjustModalOpen] = useState(false);
+  const [adjustBranchId, setAdjustBranchId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sku) return;
@@ -217,6 +229,27 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
     },
     [inventoryDetail?.id, salesBranches, showError, showSuccess],
   );
+
+  const refreshInventoryAndActivity = useCallback(async () => {
+    if (!sku) return;
+    const [detailResult, activityResult] = await Promise.all([
+      getInventoryDetail(sku),
+      getInventoryActivity(sku, { page: 1, limit: 50 }),
+    ]);
+    if (detailResult.data) {
+      setInventoryDetail(detailResult.data.inventoryDetail);
+      setSummary(detailResult.data.summary);
+      setBranchInventory(detailResult.data.branchInventory);
+    }
+    if (activityResult.data) {
+      setActivityLog(activityResult.data.rows);
+    }
+  }, [sku]);
+
+  const handleOpenManualAdjust = useCallback((row: BranchInventory) => {
+    setAdjustBranchId(row.id);
+    setAdjustModalOpen(true);
+  }, []);
 
   const handleToggleAllBranches = useCallback(async () => {
     const productId = Number(inventoryDetail?.id);
@@ -368,6 +401,8 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
           summary={summary}
           branchInventory={branchInventory}
           loading={loading}
+          canManualAdjust={canManualAdjust}
+          onManualAdjust={handleOpenManualAdjust}
         />
       )}
       {activeTab === "activity" && (
@@ -404,6 +439,22 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
           listPrice={labelListPrice}
           isDiscontinued={inventoryDetail.isDiscontinued}
           imageUrl={gallery.images[0] ?? null}
+        />
+      )}
+
+      {Number.isFinite(productIdNum) && productIdNum > 0 && canManualAdjust && (
+        <ManualInventoryAdjustmentModal
+          open={adjustModalOpen}
+          onClose={() => {
+            setAdjustModalOpen(false);
+            setAdjustBranchId(null);
+          }}
+          productId={productIdNum}
+          branches={branchInventory}
+          initialBranchId={adjustBranchId}
+          onSuccess={refreshInventoryAndActivity}
+          showError={showError}
+          showSuccess={showSuccess}
         />
       )}
     </Stack>

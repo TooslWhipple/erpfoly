@@ -54,6 +54,7 @@ export interface ClientDetailHeader {
   };
   biometricsEnrolled: boolean;
   biometricsPending: boolean;
+  originBranch: { id: number; name: string } | null;
 }
 
 export type ClientStatus = "active" | "blocked" | "cesado" | "cancelado";

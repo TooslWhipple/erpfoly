@@ -39,6 +39,14 @@ export function BasicInfoSection({ detail }: BasicInfoSectionProps) {
         <Grid size={{ xs: 12, sm: 6 }}>
           <FormTextField label="RFC" value={basicInfo.rfc} readOnly fullWidth />
         </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormTextField
+            label="Sucursal de origen"
+            value={basicInfo.originBranchName || "Sin sucursal"}
+            readOnly
+            fullWidth
+          />
+        </Grid>
       </Grid>
       <Typography variant="subtitle1">Datos de contacto</Typography>
       <FormTextField label="Correo electrónico" value={basicInfo.email} readOnly fullWidth />

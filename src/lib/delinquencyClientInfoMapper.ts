@@ -97,6 +97,7 @@ export function mapBasicInformationToReviewDetail(
       email: basicInformation.email,
       whatsapp: basicInformation.phone,
       whatsappValidated: basicInformation.phoneVerified,
+      originBranchName: "",
     },
   };
 }

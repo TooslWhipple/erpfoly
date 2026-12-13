@@ -8,6 +8,7 @@ import {
   Typography,
 } from "@mui/material";
 import { CircleAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { X } from "@/components/Icons";
 import { TabFilters } from "@/components";
 import { AddressTab } from "./AddressTab";
@@ -22,6 +23,7 @@ import { useCreditApplicationForm } from "@/hooks/credit-applications";
 import { useHousingTypes } from "@/hooks/useHousingTypes";
 import { useFamilyRelationships } from "@/hooks/useFamilyRelationships";
 import { useMaritalStatuses } from "@/hooks/useMaritalStatuses";
+import { getBranchesCatalog } from "@/services/branches.service";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { theme } from "@/styles/theme";
 import type { CreditApplicationTabId } from "@/types/credit-application-form.types";
@@ -78,6 +80,12 @@ export function CreditApplicationFormPage({
   } = useFamilyRelationships();
   const { data: housingTypes = [], isPending: housingTypesLoading } =
     useHousingTypes();
+  const { data: originBranches = [], isPending: originBranchesLoading } =
+    useQuery({
+      queryKey: ["branches", "catalog", "credit-application-origin"],
+      queryFn: () => getBranchesCatalog(),
+      staleTime: 5 * 60 * 1000,
+    });
   const additionalInformationAlertMessage = useMemo(() => {
     if (missingAdditionalInformationLabels.length === 0) {
       return "";
@@ -305,12 +313,15 @@ export function CreditApplicationFormPage({
           }
           maritalStatusOptions={maritalStatuses}
           maritalStatusesLoading={maritalStatusesLoading}
+          showOriginBranch
+          originBranchOptions={originBranches}
+          originBranchesLoading={originBranchesLoading}
           onFieldChange={handleBasicFieldChange}
           onValidateSecurityCode={
             basicInformationTab.validateCurrentSecurityCode
           }
           onContinue={handleContinueToNextTab}
-          saving={saving}
+          saving={saving || isFormLocked}
         />
       )}
       {activeTab === "family" && (

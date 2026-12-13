@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { Tune as TuneIcon } from "@mui/icons-material";
 import { TableCrud } from "@/components/TableCrud";
-import type { Column } from "@/components/TableCrud";
+import type { Column, RowAction } from "@/components/TableCrud";
 import type { BranchInventory } from "@/types/inventario.types";
 import {
     INVENTORY_COLORS,
@@ -10,6 +11,8 @@ import {
 export interface InventoryByBranchTableProps {
     data: BranchInventory[];
     loading?: boolean;
+    canManualAdjust?: boolean;
+    onManualAdjust?: (row: BranchInventory) => void;
 }
 
 function formatQuantity(value: unknown, positiveColor: string): ReactNode {
@@ -28,6 +31,8 @@ function formatQuantity(value: unknown, positiveColor: string): ReactNode {
 export function InventoryByBranchTable({
     data,
     loading = false,
+    canManualAdjust = false,
+    onManualAdjust,
 }: InventoryByBranchTableProps) {
     const columns: Column<BranchInventory>[] = [
         {
@@ -80,6 +85,17 @@ export function InventoryByBranchTable({
         },
     ];
 
+    const actions: RowAction<BranchInventory>[] | undefined = canManualAdjust
+        ? [
+              {
+                  id: "manual-adjust",
+                  label: "Ajuste manual",
+                  icon: <TuneIcon fontSize="small" />,
+                  onClick: (row) => onManualAdjust?.(row),
+              },
+          ]
+        : undefined;
+
     return (
         <TableCrud
             columns={columns}
@@ -87,6 +103,7 @@ export function InventoryByBranchTable({
             loading={loading}
             rowKey="id"
             emptyMessage="No hay inventario disponible por sucursal"
+            actions={actions}
         />
     );
 }

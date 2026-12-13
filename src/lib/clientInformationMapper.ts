@@ -40,6 +40,8 @@ export function mapClientBasicToFormValues(data: {
   phoneVerifiedAt?: string | Date | null;
   maritalStatus?: CatalogItem;
   isKycVerified?: boolean;
+  originBranchId?: number | null;
+  originBranch?: { id: number; name: string } | null;
 }): {
   basicInformation: BasicInformationFormValues;
   phoneIsVerified: boolean;
@@ -49,6 +51,8 @@ export function mapClientBasicToFormValues(data: {
   // credit-application when phoneVerifiedAt is set). Re-OTP only if number changes.
   const phoneNumber = (data.phoneNumber ?? "").trim();
   const phoneIsVerified = Boolean(data.phoneVerifiedAt) || phoneNumber.length > 0;
+  const originBranchId =
+    data.originBranchId ?? data.originBranch?.id ?? null;
 
   return {
     basicInformation: {
@@ -63,6 +67,7 @@ export function mapClientBasicToFormValues(data: {
       email: data.email ?? "",
       whatsappNumber: phoneNumber,
       securityCode: phoneIsVerified ? VERIFIED_SECURITY_CODE_VALUE : "",
+      originBranchId: originBranchId != null ? String(originBranchId) : "",
     },
     phoneIsVerified,
     isKycVerified: Boolean(data.isKycVerified),

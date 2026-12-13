@@ -45,6 +45,7 @@ interface CreditApplicationBasicInformationResponse {
   phoneVerifiedAt?: string | null;
   email: string;
   maritalStatus: CreditApplicationCatalogItem;
+  originBranch?: { id: number; name: string } | null;
 }
 
 interface CreditApplicationFamilyResponse {
@@ -339,6 +340,10 @@ function buildSectionPayload(
   switch (section) {
     case "basicInformation": {
       const maritalStatusId = Number.parseInt(payload.basicInformation.maritalStatus, 10);
+      const originBranchId = Number.parseInt(
+        payload.basicInformation.originBranchId ?? "",
+        10,
+      );
       return {
         basicInformation: {
           firstName: payload.basicInformation.firstName.trim(),
@@ -350,6 +355,9 @@ function buildSectionPayload(
           rfc: payload.basicInformation.rfc.trim(),
           email: payload.basicInformation.email.trim(),
           whatsappNumber: payload.basicInformation.whatsappNumber.trim(),
+          ...(Number.isFinite(originBranchId) && originBranchId > 0
+            ? { originBranchId }
+            : {}),
         },
       };
     }
@@ -577,7 +585,8 @@ async function ensureDocumentFilesUploaded(
 
 export async function createCreditApplicationFromIntake(
   payload: CreditApplicationBiometricsData,
-  clientId?: number
+  clientId?: number,
+  originBranchId?: number | null,
 ): Promise<CreateCreditApplicationFromIntakeResult> {
   const ineFront = payload.ineFrontImage?.trim();
   const ineBack = payload.ineBackImage?.trim();
@@ -599,6 +608,9 @@ export async function createCreditApplicationFromIntake(
   }
   if (clientId) {
     formData.append("clientId", String(clientId));
+  }
+  if (originBranchId != null && Number.isFinite(originBranchId) && originBranchId > 0) {
+    formData.append("originBranchId", String(originBranchId));
   }
   formData.append("ineFront", dataUrlToFile(ineFront, "ine-front"));
   formData.append("ineBack", dataUrlToFile(ineBack, "ine-back"));

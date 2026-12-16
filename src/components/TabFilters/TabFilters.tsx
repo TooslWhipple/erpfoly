@@ -12,7 +12,15 @@ import { InputAdornment, Button, Stack, Grid } from "@mui/material";
 import { Add as AddIcon } from "@mui/icons-material";
 import { theme } from "@/styles/theme";
 import { usePermissions } from "@/hooks/usePermissions";
-import { TabsWrapper, TabsFadeEdge, StyledTabs, StyledTab } from "./styles";
+import {
+  TabsWrapper,
+  TabsFadeEdge,
+  StyledTabs,
+  StyledTab,
+  FiltersRow,
+  TabsSlot,
+  ToolbarSlot,
+} from "./styles";
 import { FormTextField } from "../Form";
 import { FormSelect } from "../Form/FormSelect";
 import { FieldLabel, FieldWrapper } from "../Form/FormSelect.styles";
@@ -346,17 +354,12 @@ export function TabFilters({
   }
 
   return (
-    <Stack
-      spacing={2}
-      sx={{
-        width: "100%",
-        maxWidth: "100%",
-        minWidth: 0,
-        boxSizing: "border-box",
-      }}
-    >
+    <FiltersRow>
       {showTabs ? (
-        <Stack sx={{ width: "100%", maxWidth: "100%", minWidth: 0 }}>
+        <TabsSlot
+          fullRow={layout === "fullWidth"}
+          fullRowOnMobile={isContainedLayout}
+        >
           <HorizontalTabs
             tabs={tabs}
             activeTab={activeTab}
@@ -364,158 +367,160 @@ export function TabFilters({
             disabled={disabled}
             layout={layout}
           />
-        </Stack>
+        </TabsSlot>
       ) : null}
 
       {hasToolbar ? (
-        <Grid
-          container
-          spacing={1.5}
-          alignItems="flex-end"
-          sx={{ width: "100%", minWidth: 0 }}
-        >
-          {isModalLayout ? (
-            <Grid size={{ xs: 12, sm: "grow" }} sx={{ minWidth: 0, maxWidth: "100%" }}>
-              <ActiveFilterChipsRow
-                chips={activeFilterChips}
-                activeCount={activeFilterCount}
-                onOpenFilters={openFilterModal}
-                onClearAll={clearAllFilters}
-                onRemoveChip={removeFilterField}
-                disabled={disabled}
-              />
-              <FilterModal
-                open={filterModalOpen}
-                onClose={closeFilterModal}
-                fields={modalFields}
-                draftValues={filterDraft}
-                onDraftChange={setFilterDraft}
-                onClearDraft={resetFilterDraft}
-                onApply={applyFilterDraft}
-              />
-            </Grid>
-          ) : null}
-
-          {!isModalLayout
-            ? resolvedSelectFilters.map((filter, index) => (
-                <Grid
-                  key={`${filter.label ?? "filter"}-${index}`}
-                  size={{ xs: 6, sm: "auto" }}
-                  sx={{
-                    minWidth: { sm: filter.minWidth ?? 160 },
-                    maxWidth: "100%",
-                  }}
-                >
-                  <FormSelect
-                    label={filter.label}
-                    options={filter.options}
-                    value={filter.value}
-                    onChange={(event) =>
-                      filter.onChange(String(event.target.value))
-                    }
-                    size="small"
-                    fullWidth
-                  />
-                </Grid>
-              ))
-            : null}
-
-          {!isModalLayout && dateRangeFilter ? (
-            <Grid
-              size={{ xs: 6, sm: "auto" }}
-              sx={{ minWidth: { sm: 180 }, maxWidth: "100%" }}
-            >
-              <FieldWrapper>
-                {dateRangeFilter.label ? (
-                  <FieldLabel>{dateRangeFilter.label}</FieldLabel>
-                ) : null}
-                <DateRangeFilter
-                  compact
-                  dateFrom={dateRangeFilter.dateFrom}
-                  dateTo={dateRangeFilter.dateTo}
-                  onChange={dateRangeFilter.onChange}
-                  label={
-                    dateRangeFilter.dateFrom || dateRangeFilter.dateTo
-                      ? undefined
-                      : "Seleccionar"
-                  }
+        <ToolbarSlot>
+          <Grid
+            container
+            spacing={1.5}
+            alignItems="flex-end"
+            sx={{ width: "100%", minWidth: 0 }}
+          >
+            {isModalLayout ? (
+              <Grid size={{ xs: 12, sm: "grow" }} sx={{ minWidth: 0, maxWidth: "100%" }}>
+                <ActiveFilterChipsRow
+                  chips={activeFilterChips}
+                  activeCount={activeFilterCount}
+                  onOpenFilters={openFilterModal}
+                  onClearAll={clearAllFilters}
+                  onRemoveChip={removeFilterField}
+                  disabled={disabled}
                 />
-              </FieldWrapper>
-            </Grid>
-          ) : null}
+                <FilterModal
+                  open={filterModalOpen}
+                  onClose={closeFilterModal}
+                  fields={modalFields}
+                  draftValues={filterDraft}
+                  onDraftChange={setFilterDraft}
+                  onClearDraft={resetFilterDraft}
+                  onApply={applyFilterDraft}
+                />
+              </Grid>
+            ) : null}
 
-          {hasTools ? (
-            <Grid
-              size={{ xs: 12, sm: "auto" }}
-              sx={{
-                ml: { sm: "auto" },
-                minWidth: 0,
-                maxWidth: "100%",
-              }}
-            >
-              <Grid
-                container
-                spacing={1}
-                alignItems="flex-end"
-                justifyContent={{ xs: "flex-start", sm: "flex-end" }}
-                sx={{ width: "100%", minWidth: 0 }}
-              >
-                {showSearch ? (
+            {!isModalLayout
+              ? resolvedSelectFilters.map((filter, index) => (
                   <Grid
+                    key={`${filter.label ?? "filter"}-${index}`}
                     size={{ xs: 6, sm: "auto" }}
                     sx={{
-                      minWidth: { sm: singleAction ? 220 : 240 },
-                      maxWidth: { sm: 320 },
-                      flex: { sm: 1 },
+                      minWidth: { sm: filter.minWidth ?? 160 },
+                      maxWidth: "100%",
                     }}
                   >
-                    <FormTextField
-                      placeholder={searchPlaceholder}
-                      value={searchValue}
-                      onChange={handleSearchChange}
-                      fullWidth
+                    <FormSelect
+                      label={filter.label}
+                      options={filter.options}
+                      value={filter.value}
+                      onChange={(event) =>
+                        filter.onChange(String(event.target.value))
+                      }
                       size="small"
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <Search
-                              size={18}
-                              color={theme.palette.text.secondary}
-                            />
-                          </InputAdornment>
-                        ),
-                      }}
+                      fullWidth
                     />
                   </Grid>
-                ) : null}
-                {hasActions
-                  ? visibleActions!.map((action, index) => (
-                      <Grid
-                        key={`${action.label}-${index}`}
-                        size={{ xs: 6, sm: "auto" }}
-                        sx={{ minWidth: 0, maxWidth: "100%", flexShrink: 0 }}
-                      >
-                        <Button
-                          fullWidth
-                          variant={action.variant ?? "contained"}
-                          color={action.color ?? "primary"}
-                          onClick={action.onClick}
-                          disabled={action.disabled}
-                          startIcon={
-                            action.showIcon ? <AddIcon /> : undefined
-                          }
-                          sx={{ whiteSpace: "nowrap" }}
-                        >
-                          {action.label}
-                        </Button>
-                      </Grid>
-                    ))
-                  : null}
+                ))
+              : null}
+
+            {!isModalLayout && dateRangeFilter ? (
+              <Grid
+                size={{ xs: 6, sm: "auto" }}
+                sx={{ minWidth: { sm: 180 }, maxWidth: "100%" }}
+              >
+                <FieldWrapper>
+                  {dateRangeFilter.label ? (
+                    <FieldLabel>{dateRangeFilter.label}</FieldLabel>
+                  ) : null}
+                  <DateRangeFilter
+                    compact
+                    dateFrom={dateRangeFilter.dateFrom}
+                    dateTo={dateRangeFilter.dateTo}
+                    onChange={dateRangeFilter.onChange}
+                    label={
+                      dateRangeFilter.dateFrom || dateRangeFilter.dateTo
+                        ? undefined
+                        : "Seleccionar"
+                    }
+                  />
+                </FieldWrapper>
               </Grid>
-            </Grid>
-          ) : null}
-        </Grid>
+            ) : null}
+
+            {hasTools ? (
+              <Grid
+                size={{ xs: 12, sm: "auto" }}
+                sx={{
+                  ml: { sm: "auto" },
+                  minWidth: 0,
+                  maxWidth: "100%",
+                }}
+              >
+                <Grid
+                  container
+                  spacing={1}
+                  alignItems="flex-end"
+                  justifyContent={{ xs: "flex-start", sm: "flex-end" }}
+                  sx={{ width: "100%", minWidth: 0 }}
+                >
+                  {showSearch ? (
+                    <Grid
+                      size={{ xs: 6, sm: "auto" }}
+                      sx={{
+                        minWidth: { sm: singleAction ? 220 : 240 },
+                        maxWidth: { sm: 320 },
+                        flex: { sm: 1 },
+                      }}
+                    >
+                      <FormTextField
+                        placeholder={searchPlaceholder}
+                        value={searchValue}
+                        onChange={handleSearchChange}
+                        fullWidth
+                        size="small"
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start">
+                              <Search
+                                size={18}
+                                color={theme.palette.text.secondary}
+                              />
+                            </InputAdornment>
+                          ),
+                        }}
+                      />
+                    </Grid>
+                  ) : null}
+                  {hasActions
+                    ? visibleActions!.map((action, index) => (
+                        <Grid
+                          key={`${action.label}-${index}`}
+                          size={{ xs: 6, sm: "auto" }}
+                          sx={{ minWidth: 0, maxWidth: "100%", flexShrink: 0 }}
+                        >
+                          <Button
+                            fullWidth
+                            variant={action.variant ?? "contained"}
+                            color={action.color ?? "primary"}
+                            onClick={action.onClick}
+                            disabled={action.disabled}
+                            startIcon={
+                              action.showIcon ? <AddIcon /> : undefined
+                            }
+                            sx={{ whiteSpace: "nowrap" }}
+                          >
+                            {action.label}
+                          </Button>
+                        </Grid>
+                      ))
+                    : null}
+                </Grid>
+              </Grid>
+            ) : null}
+          </Grid>
+        </ToolbarSlot>
       ) : null}
-    </Stack>
+    </FiltersRow>
   );
 }

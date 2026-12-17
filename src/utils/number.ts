@@ -2,6 +2,16 @@ const percentFormatter = new Intl.NumberFormat("es-MX", {
   maximumFractionDigits: 2,
 });
 
+const mxnFormatter = new Intl.NumberFormat("es-MX", {
+  style: "currency",
+  currency: "MXN",
+});
+
+/** `1234.5` → `"$1,234.50"`. */
+export function formatMxn(value: number): string {
+  return mxnFormatter.format(value);
+}
+
 /** `2.35` → `"2.35%"`, `50` → `"50%"`: up to two decimals, no trailing zeros. */
 export function formatPercent(value: number): string {
   return `${percentFormatter.format(value)}%`;

@@ -32,6 +32,12 @@ const STATUS_FILTER_ALL = "all";
 const CLIENT_TYPE_FILTER_ALL = "all";
 const ORIGIN_BRANCH_FILTER_ALL = "";
 const ORIGIN_BRANCH_FILTER_UNASSIGNED = String(CLIENT_ORIGIN_BRANCH_UNASSIGNED);
+const PAYROLL_FILTER_ALL = "all";
+const PAYROLL_FILTER_OPTIONS = [
+  { label: "Todos", value: PAYROLL_FILTER_ALL },
+  { label: "Solo crédito de nómina", value: "true" },
+  { label: "Sin crédito de nómina", value: "false" },
+];
 
 type StatusFilter = typeof STATUS_FILTER_ALL | ClientStatus;
 type ClientTypeFilter = typeof CLIENT_TYPE_FILTER_ALL | ClientType;
@@ -87,6 +93,15 @@ const columns: Column<Client>[] = [
     type: "text",
     size: "xl",
     sortable: true,
+    format: (_value, row) =>
+      row.isPayroll ? (
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+          <span>{row.fullName}</span>
+          <StatusChip label="Nómina" variant="infoAlt" size="small" />
+        </Stack>
+      ) : (
+        row.fullName
+      ),
   },
   {
     id: "phoneNumber",
@@ -166,6 +181,7 @@ export default function Clientes() {
   const [originBranchFilter, setOriginBranchFilter] = useState(
     ORIGIN_BRANCH_FILTER_ALL,
   );
+  const [payrollFilter, setPayrollFilter] = useState(PAYROLL_FILTER_ALL);
   const [assignModalClient, setAssignModalClient] = useState<Client | null>(
     null,
   );
@@ -183,6 +199,7 @@ export default function Clientes() {
       sortField: ClientSortField;
       sortOrder: ClientSortOrder;
       origin_branch_id?: number;
+      is_payroll?: boolean;
     } = {
       sortField,
       sortOrder,
@@ -196,8 +213,18 @@ export default function Clientes() {
     if (originBranchFilter !== ORIGIN_BRANCH_FILTER_ALL) {
       params.origin_branch_id = Number(originBranchFilter);
     }
+    if (payrollFilter !== PAYROLL_FILTER_ALL) {
+      params.is_payroll = payrollFilter === "true";
+    }
     return params;
-  }, [statusFilter, clientTypeFilter, sortField, sortOrder, originBranchFilter]);
+  }, [
+    statusFilter,
+    clientTypeFilter,
+    sortField,
+    sortOrder,
+    originBranchFilter,
+    payrollFilter,
+  ]);
 
   const {
     data: clients,
@@ -226,6 +253,7 @@ export default function Clientes() {
     sortField,
     sortOrder,
     originBranchFilter,
+    payrollFilter,
     setPage,
   ]);
 
@@ -283,8 +311,22 @@ export default function Clientes() {
         emptyValue: ORIGIN_BRANCH_FILTER_ALL,
         options: branchFilterOptions,
       },
+      {
+        type: "select",
+        id: "payroll",
+        label: "Crédito de nómina",
+        value: payrollFilter,
+        emptyValue: PAYROLL_FILTER_ALL,
+        options: PAYROLL_FILTER_OPTIONS,
+      },
     ],
-    [statusFilter, clientTypeFilter, originBranchFilter, branchFilterOptions],
+    [
+      statusFilter,
+      clientTypeFilter,
+      originBranchFilter,
+      branchFilterOptions,
+      payrollFilter,
+    ],
   );
 
   const handleListFiltersApply = useCallback((values: ListFilterValues) => {
@@ -302,6 +344,9 @@ export default function Clientes() {
     setStatusFilter(status as StatusFilter);
     setClientTypeFilter(clientType as ClientTypeFilter);
     setOriginBranchFilter(origin);
+    setPayrollFilter(
+      typeof values.payroll === "string" ? values.payroll : PAYROLL_FILTER_ALL,
+    );
   }, []);
 
   const rowActions: RowAction<Client>[] = [

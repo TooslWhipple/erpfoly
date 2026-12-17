@@ -10,7 +10,18 @@ import {
   Typography,
 } from "@mui/material";
 import { Card, ActivityItemCard } from "@/styles/clientes/detalle.styles";
-import { FileText, Mail, Phone, User, Ban } from "lucide-react";
+import {
+  BadgeCheck,
+  Ban,
+  CircleDollarSign,
+  FileText,
+  FileUp,
+  History,
+  Mail,
+  Phone,
+  Store,
+  User,
+} from "lucide-react";
 import { theme } from "@/styles/theme";
 import type {
   ClientCollectionActivity,
@@ -33,8 +44,18 @@ function getActivityIcon(code: string) {
       return <FileText size={16} color={theme.palette.text.secondary} />;
     case "DEACTIVATION":
       return <Ban size={16} color={theme.palette.text.secondary} />;
+    case "ORIGIN_BRANCH":
+      return <Store size={16} color={theme.palette.text.secondary} />;
+    case "PAYROLL":
+      return <BadgeCheck size={16} color={theme.palette.text.secondary} />;
+    case "LATE_FEE":
+      return (
+        <CircleDollarSign size={16} color={theme.palette.text.secondary} />
+      );
+    case "BURO_REPORT":
+      return <FileUp size={16} color={theme.palette.text.secondary} />;
     default:
-      return <Phone size={16} color={theme.palette.text.secondary} />;
+      return <History size={16} color={theme.palette.text.secondary} />;
   }
 }
 
@@ -64,10 +85,13 @@ export function ActivityTab({
   );
 
   const getActivityHeading = (activity: ClientCollectionActivity) => {
+    const author = activity.createdBy.role
+      ? `${activity.createdBy.name} (${activity.createdBy.role})`
+      : activity.createdBy.name;
     if (activity.activityType.code === "DEACTIVATION") {
-      return `Baja registrada del cliente por ${activity.createdBy.name}`;
+      return `Baja registrada del cliente por ${author}`;
     }
-    return `${activity.activityType.name} realizada por ${activity.createdBy.name}`;
+    return `${activity.activityType.name} realizada por ${author}`;
   };
 
   const handleSave = async () => {

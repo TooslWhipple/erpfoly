@@ -1,5 +1,8 @@
 export { ClientDetailActions } from "./ClientDetailActions";
-export type { ClientDetailActionsProps } from "./ClientDetailActions";
+export type {
+  ClientDetailActionsProps,
+  ClientPayrollActions,
+} from "./ClientDetailActions";
 export { AccountStatementModal } from "./AccountStatementModal";
 export type { AccountStatementModalProps } from "./AccountStatementModal";
 export { DeactivateClientModal } from "./DeactivateClientModal";
@@ -19,6 +22,12 @@ export { MovementsTable } from "./MovementsTable";
 export type { MovementsTableProps } from "./MovementsTable";
 export { AssignClientOriginBranchModal } from "./AssignClientOriginBranchModal";
 export type { AssignClientOriginBranchModalProps } from "./AssignClientOriginBranchModal";
+export { PayrollFlagConfirmModal } from "./PayrollFlagConfirmModal";
+export type { PayrollFlagConfirmModalProps } from "./PayrollFlagConfirmModal";
+export { ManualLateFeeModal } from "./ManualLateFeeModal";
+export type { ManualLateFeeModalProps } from "./ManualLateFeeModal";
+export { BuroStatusReportConfirmModal } from "./BuroStatusReportConfirmModal";
+export type { BuroStatusReportConfirmModalProps } from "./BuroStatusReportConfirmModal";
 
 const ComponentsIndexPage = () => null;
 

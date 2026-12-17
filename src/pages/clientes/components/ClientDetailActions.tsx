@@ -2,11 +2,20 @@ import { useState } from "react";
 import { IconButton, Menu, MenuItem } from "@mui/material";
 import { MoreVertical } from "lucide-react";
 
+/** Crédito de nómina actions; only passed for Crédito and Gerencia. */
+export interface ClientPayrollActions {
+  isPayroll: boolean;
+  onTogglePayroll: () => void;
+  onApplyLateFee: () => void;
+  onRequestBuroReport: () => void;
+}
+
 export interface ClientDetailActionsProps {
   showDeactivateAction: boolean;
   deactivateDisabled: boolean;
   onDeactivateClick: () => void;
   onGenerateStatement?: () => void;
+  payrollActions?: ClientPayrollActions;
 }
 
 export function ClientDetailActions({
@@ -14,10 +23,14 @@ export function ClientDetailActions({
   deactivateDisabled,
   onDeactivateClick,
   onGenerateStatement,
+  payrollActions,
 }: ClientDetailActionsProps) {
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
 
-  const hasAnyAction = showDeactivateAction || Boolean(onGenerateStatement);
+  const hasAnyAction =
+    showDeactivateAction ||
+    Boolean(onGenerateStatement) ||
+    Boolean(payrollActions);
   if (!hasAnyAction) {
     return null;
   }
@@ -40,6 +53,11 @@ export function ClientDetailActions({
     onGenerateStatement?.();
   };
 
+  const runAndClose = (action: () => void) => () => {
+    handleCloseMenu();
+    action();
+  };
+
   return (
     <>
       <IconButton
@@ -59,6 +77,23 @@ export function ClientDetailActions({
         {onGenerateStatement ? (
           <MenuItem onClick={handleGenerateStatement}>
             Generar Estado de Cuenta
+          </MenuItem>
+        ) : null}
+        {payrollActions ? (
+          <MenuItem onClick={runAndClose(payrollActions.onTogglePayroll)}>
+            {payrollActions.isPayroll
+              ? "Quitar crédito de nómina"
+              : "Marcar como crédito de nómina"}
+          </MenuItem>
+        ) : null}
+        {payrollActions?.isPayroll ? (
+          <MenuItem onClick={runAndClose(payrollActions.onApplyLateFee)}>
+            Aplicar mora manual
+          </MenuItem>
+        ) : null}
+        {payrollActions?.isPayroll ? (
+          <MenuItem onClick={runAndClose(payrollActions.onRequestBuroReport)}>
+            Reportar estatus a Buró
           </MenuItem>
         ) : null}
         {showDeactivateAction ? (

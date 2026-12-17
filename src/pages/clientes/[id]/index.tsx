@@ -18,8 +18,11 @@ import {
   ActivityTab,
   AccountStatementModal,
   AssignClientOriginBranchModal,
+  BuroStatusReportConfirmModal,
   ClientDetailActions,
   DeactivateClientModal,
+  ManualLateFeeModal,
+  PayrollFlagConfirmModal,
   MovementsTab,
   PurchasesTab,
   PaymentsTab,
@@ -49,6 +52,7 @@ import {
 } from "@/utils/clientPaymentAccess";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { usePermissions } from "@/hooks/usePermissions";
+import { PAYROLL_CREDIT_MANAGER_ROLE_CODES } from "@/constants/role-codes";
 import { CUSTOMERS_DELETE, CUSTOMERS_UPDATE } from "@/lib/permissions";
 import type { ClientStatus, ClientType } from "@/types/clientes.types";
 import {
@@ -171,7 +175,7 @@ export default function ClientDetailPage() {
   const queryClient = useQueryClient();
   const showWarning = useSnackbarStore((s) => s.showWarning);
   const showSuccess = useSnackbarStore((s) => s.showSuccess);
-  const { hasPermission } = usePermissions();
+  const { hasPermission, hasAnyRole } = usePermissions();
   const { id } = router.query;
   const [activeTab, setActiveTab] = useState("actividad");
   const [validatingPayment, setValidatingPayment] = useState(false);
@@ -179,6 +183,9 @@ export default function ClientDetailPage() {
   const [statementModalOpen, setStatementModalOpen] = useState(false);
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
   const [originBranchModalOpen, setOriginBranchModalOpen] = useState(false);
+  const [payrollModalOpen, setPayrollModalOpen] = useState(false);
+  const [lateFeeModalOpen, setLateFeeModalOpen] = useState(false);
+  const [buroReportModalOpen, setBuroReportModalOpen] = useState(false);
   const numericClientId =
     typeof id === "string" && Number.isFinite(Number(id)) ? Number(id) : null;
 
@@ -352,6 +359,10 @@ export default function ClientDetailPage() {
   const clientIsActive = isClientActive(clientStatus);
   const canDeactivateClient = hasPermission(CUSTOMERS_DELETE);
   const canEditOriginBranch = hasPermission(CUSTOMERS_UPDATE);
+  // A payroll flag only makes sense on a credit client; it can always be removed.
+  const canManagePayroll =
+    hasAnyRole(PAYROLL_CREDIT_MANAGER_ROLE_CODES) &&
+    (isCreditClient || header.isPayroll);
   const originBranchLabel = header.originBranch?.name?.trim()
     ? `Sucursal: ${header.originBranch.name}`
     : "Sin sucursal";
@@ -478,6 +489,9 @@ export default function ClientDetailPage() {
                   variant={clientType === "CREDIT" ? "warning" : "info"}
                   size="small"
                 />
+                {header.isPayroll ? (
+                  <StatusChip label="Nómina" variant="infoAlt" size="small" />
+                ) : null}
                 <Stack direction="row" spacing={0.5} alignItems="center">
                   <StatusChip
                     label={originBranchLabel}
@@ -537,6 +551,16 @@ export default function ClientDetailPage() {
               deactivateDisabled={!clientIsActive}
               onDeactivateClick={() => setDeactivateModalOpen(true)}
               onGenerateStatement={() => setStatementModalOpen(true)}
+              payrollActions={
+                canManagePayroll
+                  ? {
+                      isPayroll: header.isPayroll,
+                      onTogglePayroll: () => setPayrollModalOpen(true),
+                      onApplyLateFee: () => setLateFeeModalOpen(true),
+                      onRequestBuroReport: () => setBuroReportModalOpen(true),
+                    }
+                  : undefined
+              }
             />
           </Stack>
         </Stack>
@@ -613,6 +637,26 @@ export default function ClientDetailPage() {
         currentBranchId={header.originBranch?.id ?? null}
         onClose={() => setOriginBranchModalOpen(false)}
       />
+      {canManagePayroll ? (
+        <>
+          <PayrollFlagConfirmModal
+            open={payrollModalOpen}
+            clientId={header.id}
+            isPayroll={header.isPayroll}
+            onClose={() => setPayrollModalOpen(false)}
+          />
+          <ManualLateFeeModal
+            open={lateFeeModalOpen}
+            clientId={header.id}
+            onClose={() => setLateFeeModalOpen(false)}
+          />
+          <BuroStatusReportConfirmModal
+            open={buroReportModalOpen}
+            clientId={header.id}
+            onClose={() => setBuroReportModalOpen(false)}
+          />
+        </>
+      ) : null}
       <Divider />
       <Stack
         direction={{ xs: "column", sm: "row" }}

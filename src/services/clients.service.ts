@@ -14,6 +14,7 @@ import type {
   ClientDeactivationReason,
   CreateClientCollectionActivityPayload,
   DeactivateClientPayload,
+  ManualLateFeePreview,
 } from "@/types/clientes.types";
 import type {
   CancelClientPurchasePayload,
@@ -75,6 +76,7 @@ export interface Client {
   addresses: ClientAddressItem[];
   primaryAddressFormatted: string | null;
   originBranch: { id: number; name: string } | null;
+  isPayroll: boolean;
   rfc?: string | null;
   businessName?: string | null;
   taxRegimeId?: number | null;
@@ -102,6 +104,7 @@ export interface GetClientsParams {
   sortField?: ClientSortField;
   sortOrder?: ClientSortOrder;
   origin_branch_id?: number;
+  is_payroll?: boolean;
 }
 
 export type GetClientsResponse = PaginatedRowsResponse<Client>;
@@ -146,6 +149,53 @@ export async function updateClientOriginBranch(
   }>
 > {
   return patch(`${BASE}/${clientId}/origin-branch`, { originBranchId });
+}
+
+export async function setClientPayroll(
+  clientId: number,
+  active: boolean,
+): Promise<
+  ApiResult<{
+    success: true;
+    message: string;
+    isPayroll: boolean;
+    carriedOverLateFee: number;
+  }>
+> {
+  return patch(`${BASE}/${clientId}/payroll`, { active });
+}
+
+export async function getManualLateFeePreview(
+  clientId: number,
+  days: number,
+): Promise<ApiResult<ManualLateFeePreview>> {
+  return get<ManualLateFeePreview>(
+    buildListUrl(`${BASE}/${clientId}/payroll/late-fees/preview`, { days }),
+    { skipGlobalErrorToast: true },
+  );
+}
+
+export async function applyManualLateFee(
+  clientId: number,
+  payload: { days: number; reportToBuro: boolean },
+): Promise<
+  ApiResult<{
+    success: true;
+    message: string;
+    total: number;
+    installmentsCount: number;
+    buroReportRequested: boolean;
+  }>
+> {
+  return post(`${BASE}/${clientId}/payroll/late-fees`, payload);
+}
+
+export async function requestClientBuroStatusReport(
+  clientId: number,
+): Promise<
+  ApiResult<{ success: true; message: string; alreadyPending: boolean }>
+> {
+  return post(`${BASE}/${clientId}/payroll/buro-reports`, {});
 }
 
 export interface EnrollClientBiometricsPayload {

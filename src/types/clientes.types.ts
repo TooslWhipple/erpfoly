@@ -20,6 +20,7 @@ export interface ClientCollectionActivity {
   createdBy: {
     id: number | null;
     name: string;
+    role: string | null;
   };
 }
 
@@ -55,6 +56,25 @@ export interface ClientDetailHeader {
   biometricsEnrolled: boolean;
   biometricsPending: boolean;
   originBranch: { id: number; name: string } | null;
+  /** Colaborador de Foly con crédito de nómina. */
+  isPayroll: boolean;
+}
+
+export interface ManualLateFeeLine {
+  installmentId: number;
+  creditId: number;
+  saleFolio: string;
+  installmentNumber: number;
+  dueDate: string;
+  outstandingPrincipal: number;
+  amount: number;
+}
+
+export interface ManualLateFeePreview {
+  days: number;
+  annualRate: number;
+  total: number;
+  installments: ManualLateFeeLine[];
 }
 
 export type ClientStatus = "active" | "blocked" | "cesado" | "cancelado";

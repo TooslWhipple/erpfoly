@@ -88,6 +88,45 @@ export const StyledTabs = styled(Tabs, {
   },
 }));
 
+/**
+ * Tabs and toolbar share one row and wrap only when they do not fit. Both
+ * are 36px tall and align to the bottom, so labeled selects line up too.
+ */
+export const FiltersRow = styled("div")(({ theme }) => ({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "flex-end",
+  gap: theme.spacing(2),
+  width: "100%",
+  maxWidth: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
+}));
+
+export const TabsSlot = styled("div", {
+  shouldForwardProp: (prop) => prop !== "fullRow" && prop !== "fullRowOnMobile",
+})<{ fullRow?: boolean; fullRowOnMobile?: boolean }>(
+  ({ theme, fullRow, fullRowOnMobile }) => ({
+    flex: fullRow ? "1 1 100%" : "0 1 auto",
+    minWidth: 0,
+    maxWidth: "100%",
+    ...(fullRowOnMobile && {
+      [theme.breakpoints.down("sm")]: {
+        flexBasis: "100%",
+      },
+    }),
+  }),
+);
+
+export const ToolbarSlot = styled("div")(({ theme }) => ({
+  flex: "1 1 auto",
+  minWidth: 0,
+  maxWidth: "100%",
+  [theme.breakpoints.down("sm")]: {
+    flexBasis: "100%",
+  },
+}));
+
 export const StyledTab = styled(Tab, {
   shouldForwardProp: (prop) => prop !== "dense" && prop !== "equalWidth",
 })<{ dense?: boolean; equalWidth?: boolean }>(({ theme, dense, equalWidth }) => ({

@@ -1,5 +1,22 @@
 import { styled } from "@mui/material/styles";
 import { Box, Tab, Tabs } from "@mui/material";
+import { FormTextField } from "../Form";
+
+/** Buscador de la barra de filtros: placeholder más compacto junto al ícono. */
+export const FilterSearchField = styled(FormTextField)(({ theme }) => ({
+  "&& .MuiOutlinedInput-root.MuiInputBase-adornedStart": {
+    paddingLeft: theme.spacing(1),
+  },
+  "&& .MuiInputAdornment-positionStart": {
+    marginRight: theme.spacing(0),
+  },
+  "&& .MuiOutlinedInput-input": {
+    fontSize: 14,
+    "&::placeholder": {
+      fontSize: 14,
+    },
+  },
+}));
 
 export const TabsWrapper = styled("div", {
   shouldForwardProp: (prop) => prop !== "contained" && prop !== "fullWidth",

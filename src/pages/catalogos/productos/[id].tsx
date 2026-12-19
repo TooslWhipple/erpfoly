@@ -331,6 +331,23 @@ export default function ProductFormPage() {
     refreshDepartmentOptions,
     refreshLineOptions,
   } = useProductFormCatalogs(generalData.departmentId);
+
+  const [loadedProductLine, setLoadedProductLine] = useState<{
+    departmentId: string;
+    option: { value: string; label: string };
+  } | null>(null);
+
+  const effectiveLineOptions = useMemo(() => {
+    if (loadedProductLine == null ||
+      loadedProductLine.departmentId !== generalData.departmentId ||
+      linesLoading ||
+      lineOptions.some((o) => o.value === loadedProductLine.option.value)) {
+      return lineOptions;
+    }
+
+    return [...lineOptions, loadedProductLine.option];
+  }, [lineOptions, loadedProductLine, generalData.departmentId, linesLoading]);
+
   const [departmentModalOpen, setDepartmentModalOpen] = useState(false);
   const [lineModalOpen, setLineModalOpen] = useState(false);
   const existingDepartmentIds = useMemo(
@@ -500,6 +517,21 @@ export default function ProductFormPage() {
         if (result.data) {
           const snap = productDetailDtoToFormSnapshot(result.data);
           setGeneralData(snap.generalData);
+          const detailLine = result.data.line;
+          setLoadedProductLine(
+            detailLine
+              ? {
+                departmentId: snap.generalData.departmentId,
+                option: {
+                  value: String(detailLine.id),
+                  label: `${detailLine.code?.trim()
+                    ? `${detailLine.code} — ${detailLine.name}`
+                    : detailLine.name
+                    } (inactiva)`,
+                },
+              }
+              : null,
+          );
           setSuppliers(snap.suppliers);
           setPriceData(snap.priceData);
           setRefreshExchangeRate(false);
@@ -702,8 +734,8 @@ export default function ProductFormPage() {
         lineId: lineIdStr,
         ...(lineIdStr === ""
           ? {
-              code: "",
-            }
+            code: "",
+          }
           : {}),
       }));
       const lineNumericId = Number(lineIdStr);
@@ -728,9 +760,9 @@ export default function ProductFormPage() {
           prev.lineId !== lineIdStr
             ? prev
             : {
-                ...prev,
-                code: preview.code,
-              },
+              ...prev,
+              code: preview.code,
+            },
         );
       })();
       return;
@@ -826,9 +858,9 @@ export default function ProductFormPage() {
       branches.map((branch) =>
         branch.id === branchId
           ? {
-              ...branch,
-              enabled: !branch.enabled,
-            }
+            ...branch,
+            enabled: !branch.enabled,
+          }
           : branch,
       ),
     );
@@ -872,9 +904,9 @@ export default function ProductFormPage() {
       branches.map((branch) =>
         branch.id === branchId
           ? {
-              ...branch,
-              [field]: Math.max(0, numValue),
-            }
+            ...branch,
+            [field]: Math.max(0, numValue),
+          }
           : branch,
       ),
     );
@@ -1011,7 +1043,7 @@ export default function ProductFormPage() {
       value: "general",
       label: "Datos generales",
     },
-     {
+    {
       value: "branches",
       label: "Sucursales",
     },
@@ -1027,7 +1059,7 @@ export default function ProductFormPage() {
       value: "gallery",
       label: "Galería",
     },
-     {
+    {
       value: "packages",
       label: "Paquetes",
     },
@@ -1063,30 +1095,30 @@ export default function ProductFormPage() {
         >
           <Breadcrumbs items={breadcrumbItems} />
           {!isViewOnly && (
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Button
-              variant="option"
-              color="inherit"
-              onClick={handleDiscard}
-              disabled={saving}
-            >
-              Descartar cambios
-            </Button>
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleSave}
-              disabled={
-                saving || !canSaveProduct || (isNew && !isNewFormComplete)
-              }
-            >
-              {saving ? (
-                <CircularProgress size={20} color="inherit" />
-              ) : (
-                "Guardar"
-              )}
-            </Button>
-          </Stack>
+            <Stack direction="row" spacing={2} alignItems="center">
+              <Button
+                variant="option"
+                color="inherit"
+                onClick={handleDiscard}
+                disabled={saving}
+              >
+                Descartar cambios
+              </Button>
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={handleSave}
+                disabled={
+                  saving || !canSaveProduct || (isNew && !isNewFormComplete)
+                }
+              >
+                {saving ? (
+                  <CircularProgress size={20} color="inherit" />
+                ) : (
+                  "Guardar"
+                )}
+              </Button>
+            </Stack>
           )}
         </Stack>
         <Title
@@ -1144,7 +1176,7 @@ export default function ProductFormPage() {
                 onFieldChange={handleGeneralDataChange}
                 onErrorClear={handleErrorClear}
                 departments={departmentOptions}
-                lines={lineOptions}
+                lines={effectiveLineOptions}
                 linesLoading={linesLoading}
                 warrantyOptions={warrantyOptions}
                 onOpenNewDepartmentModal={() => setDepartmentModalOpen(true)}
@@ -1179,8 +1211,8 @@ export default function ProductFormPage() {
                 onCostHistoryClose={() => setCostHistoryOpen(false)}
                 productNumericId={
                   isNew ||
-                  editProductIdStr == null ||
-                  !Number.isFinite(Number(editProductIdStr))
+                    editProductIdStr == null ||
+                    !Number.isFinite(Number(editProductIdStr))
                     ? null
                     : Number(editProductIdStr)
                 }

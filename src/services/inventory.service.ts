@@ -372,11 +372,15 @@ export async function getInventoryActivity(
 }
 
 export type InventoryAdjustmentReason =
-  | "LABELING_ERROR"
-  | "WRONG_FULFILLMENT"
   | "SURPLUS_MERCHANDISE"
-  | "DISASSEMBLY"
-  | "OTHER";
+  | "BONUS_ENTRY"
+  | "RECLASSIFICATION"
+  | "CORRECTION"
+  | "SERVICES"
+  | "PENDING_DELIVERY_CLEARANCE"
+  | "INTERNAL_USE"
+  | "UNSERVICEABLE"
+  | "GIFTS";
 
 export interface ManualInventoryAdjustmentPayload {
   productId: number;

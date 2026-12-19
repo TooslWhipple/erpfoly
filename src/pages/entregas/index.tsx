@@ -1,13 +1,6 @@
 import { useState } from "react";
 import { useRouter } from "next/router";
-import {
-  Alert,
-  Button,
-  CircularProgress,
-  MenuItem,
-  Stack,
-  TextField,
-} from "@mui/material";
+import { Alert, Button, CircularProgress, Stack } from "@mui/material";
 import { Title } from "@/components";
 import { HandoverQueue } from "@/components/HandoverCounter";
 import { useHandoverBranches } from "@/hooks/sale-handover/useHandoverBranches";
@@ -74,33 +67,12 @@ export default function EntregasPage() {
       ) : null}
 
       {branches.length > 0 ? (
-        <>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
-            <TextField
-              select
-              size="small"
-              label="Sucursal de entrega"
-              value={branchId === null ? "all" : String(branchId)}
-              onChange={(event) =>
-                setSelectedBranchId(
-                  event.target.value === "all" ? null : Number(event.target.value),
-                )
-              }
-              sx={{ minWidth: 240 }}
-            >
-              <MenuItem value="all">Todas las sucursales</MenuItem>
-              {branches.map((branch) => (
-                <MenuItem key={branch.id} value={String(branch.id)}>
-                  {branch.name}
-                </MenuItem>
-              ))}
-            </TextField>
-          </Stack>
-          <HandoverQueue
-            branchId={branchId}
-            onOpenSale={handleOpenSale}
-          />
-        </>
+        <HandoverQueue
+          branches={branches}
+          branchId={branchId}
+          onBranchIdChange={setSelectedBranchId}
+          onOpenSale={handleOpenSale}
+        />
       ) : null}
     </Stack>
   );

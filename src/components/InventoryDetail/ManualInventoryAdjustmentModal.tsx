@@ -22,16 +22,36 @@ import {
 
 export type AdjustmentMode = "increment" | "decrement" | "set_final";
 
-const REASON_OPTIONS: Array<{
-  value: InventoryAdjustmentReason;
-  label: string;
-}> = [
-  { value: "LABELING_ERROR", label: "Error de etiquetado" },
-  { value: "WRONG_FULFILLMENT", label: "Surtido incorrecto" },
-  { value: "SURPLUS_MERCHANDISE", label: "Mercancía sobrante" },
-  { value: "DISASSEMBLY", label: "Despiece" },
-  { value: "OTHER", label: "Otro" },
+type ReasonOption = { value: InventoryAdjustmentReason; label: string };
+
+const ENTRADA_REASON_OPTIONS: ReasonOption[] = [
+  { value: "SURPLUS_MERCHANDISE", label: "Sobrante de mercancía" },
+  { value: "BONUS_ENTRY", label: "Entrada por bonificación" },
+  { value: "RECLASSIFICATION", label: "Reclasificación" },
+  { value: "CORRECTION", label: "Corrección" },
+  { value: "SERVICES", label: "Servicios" },
+  { value: "PENDING_DELIVERY_CLEARANCE", label: "Depuración por entregar" },
 ];
+
+const SALIDA_REASON_OPTIONS: ReasonOption[] = [
+  { value: "INTERNAL_USE", label: "Mercancía para uso interno" },
+  { value: "UNSERVICEABLE", label: "Inservible" },
+  { value: "RECLASSIFICATION", label: "Reclasificación" },
+  { value: "CORRECTION", label: "Corrección" },
+  { value: "GIFTS", label: "Obsequios" },
+];
+
+type AdjustmentDirection = "entrada" | "salida";
+
+function resolveDirection(
+  mode: AdjustmentMode,
+  delta: number | null,
+): AdjustmentDirection | null {
+  if (mode === "increment") return "entrada";
+  if (mode === "decrement") return "salida";
+  if (delta == null || delta === 0) return null;
+  return delta > 0 ? "entrada" : "salida";
+}
 
 export interface ManualInventoryAdjustmentModalProps {
   open: boolean;
@@ -70,9 +90,7 @@ export function ManualInventoryAdjustmentModal({
   const [branchId, setBranchId] = useState("");
   const [mode, setMode] = useState<AdjustmentMode>("decrement");
   const [quantity, setQuantity] = useState("");
-  const [reason, setReason] = useState<InventoryAdjustmentReason | "">(
-    "LABELING_ERROR",
-  );
+  const [reason, setReason] = useState<InventoryAdjustmentReason | "">("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -82,7 +100,7 @@ export function ManualInventoryAdjustmentModal({
     setBranchId(initialBranchId ?? branches[0]?.id ?? "");
     setMode("decrement");
     setQuantity("");
-    setReason("LABELING_ERROR");
+    setReason("");
     setNotes("");
     setTouched(false);
     setLoading(false);
@@ -98,13 +116,27 @@ export function ManualInventoryAdjustmentModal({
     ? computeDelta(mode, qtyNumber, selectedBranch.available)
     : null;
 
+  const direction = resolveDirection(mode, delta);
+  const reasonOptions = useMemo<ReasonOption[]>(() => {
+    if (direction === "entrada") return ENTRADA_REASON_OPTIONS;
+    if (direction === "salida") return SALIDA_REASON_OPTIONS;
+    return [];
+  }, [direction]);
+
+  useEffect(() => {
+    if (reason && !reasonOptions.some((opt) => opt.value === reason)) {
+      setReason("");
+    }
+  }, [reason, reasonOptions]);
+
   const negativeError =
     delta != null &&
     selectedBranch != null &&
     selectedBranch.available + delta < 0;
 
   const notesOk = notes.trim().length > 0;
-  const reasonOk = reason !== "";
+  const reasonOk =
+    reason !== "" && reasonOptions.some((opt) => opt.value === reason);
   const quantityOk =
     Number.isInteger(qtyNumber) && qtyNumber > 0 && delta != null && delta !== 0;
   const canSubmit =
@@ -184,12 +216,12 @@ export function ManualInventoryAdjustmentModal({
             <FormControlLabel
               value="increment"
               control={<Radio size="small" />}
-              label="Incremento"
+              label="Entrada"
             />
             <FormControlLabel
               value="decrement"
               control={<Radio size="small" />}
-              label="Decremento"
+              label="Salida"
             />
             <FormControlLabel
               value="set_final"
@@ -235,9 +267,17 @@ export function ManualInventoryAdjustmentModal({
           required
           fullWidth
           size="small"
-          disabled={loading}
+          disabled={loading || reasonOptions.length === 0}
+          error={touched && !reasonOk}
+          helperText={
+            reasonOptions.length === 0
+              ? "Captura una cantidad final distinta de la actual para elegir el motivo"
+              : touched && !reasonOk
+                ? "Selecciona un motivo"
+                : undefined
+          }
         >
-          {REASON_OPTIONS.map((opt) => (
+          {reasonOptions.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
               {opt.label}
             </MenuItem>

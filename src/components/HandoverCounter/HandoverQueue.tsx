@@ -41,18 +41,16 @@ const SEARCH_DEBOUNCE_MS = 300;
 const QUEUE_PAGE_SIZE = 10;
 
 /** FOLY-277: filtros rápidos de la cola. */
-type QueueTab = "TODAY" | "ALL" | "READY" | "WAITING";
+type QueueTab = "TODAY" | "READY" | "WAITING";
 
 const QUEUE_TABS: Array<{ value: QueueTab; label: string }> = [
   { value: "TODAY", label: "Hoy" },
-  { value: "ALL", label: "Todas" },
   { value: "READY", label: "Listas para entregar" },
   { value: "WAITING", label: "Con piezas pendientes / En traspaso" },
 ];
 
 const TAB_READINESS: Record<QueueTab, QueueReadiness> = {
   TODAY: "ANY",
-  ALL: "ANY",
   READY: "READY",
   WAITING: "WAITING",
 };
@@ -73,7 +71,7 @@ export interface HandoverQueueProps {
 }
 
 export function HandoverQueue({ branchId, onOpenSale }: HandoverQueueProps) {
-  const [tab, setTab] = useState<QueueTab>("ALL");
+  const [tab, setTab] = useState<QueueTab>("TODAY");
   const [sort, setSort] = useState<QueueSort>("NEWEST");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -159,8 +157,8 @@ export function HandoverQueue({ branchId, onOpenSale }: HandoverQueueProps) {
               onChange: (range) => {
                 setDateFrom(range.startDate);
                 setDateTo(range.endDate);
-                // Un rango propio sustituye a "Hoy".
-                if (tab === "TODAY") setTab("ALL");
+                // Un rango propio sustituye a "Hoy" (que fija el día actual).
+                if (tab === "TODAY") setTab("READY");
               },
             }}
             showSearch

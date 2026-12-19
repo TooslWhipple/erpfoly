@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -10,6 +10,7 @@ import {
 } from "@mui/material";
 import { QrCode } from "lucide-react";
 import { CardListPagination } from "@/components/CardListPagination";
+import type { ListFilterField, ListFilterValues } from "@/components/ListFilters";
 import {
   HOLD_STATUS_LABELS,
   HOLD_STATUS_VARIANTS,
@@ -23,6 +24,7 @@ import { useDebouncedInput } from "@/hooks/useDebouncedValue";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { getHandoverQueue } from "@/services/sale-handover.service";
 import type {
+  HandoverBranch,
   QueueReadiness,
   QueueRow,
   QueueSort,
@@ -61,16 +63,28 @@ const SORT_OPTIONS: Array<{ value: QueueSort; label: string }> = [
   { value: "EXPIRING", label: "Próximas a vencer" },
 ];
 
-const isQueueSort = (value: string): value is QueueSort =>
+const isQueueSort = (value: unknown): value is QueueSort =>
   SORT_OPTIONS.some((option) => option.value === value);
 
+const isQueueTab = (value: unknown): value is QueueTab =>
+  QUEUE_TABS.some((option) => option.value === value);
+
+const ALL_BRANCHES = "all";
+
 export interface HandoverQueueProps {
+  branches: HandoverBranch[];
   /** `null` = todas las sucursales del alcance de lectura. */
   branchId: number | null;
+  onBranchIdChange: (branchId: number | null) => void;
   onOpenSale: (saleId: number, deliveryBranchId?: number) => void;
 }
 
-export function HandoverQueue({ branchId, onOpenSale }: HandoverQueueProps) {
+export function HandoverQueue({
+  branches,
+  branchId,
+  onBranchIdChange,
+  onOpenSale,
+}: HandoverQueueProps) {
   const [tab, setTab] = useState<QueueTab>("TODAY");
   const [sort, setSort] = useState<QueueSort>("NEWEST");
   const [dateFrom, setDateFrom] = useState("");
@@ -120,6 +134,78 @@ export function HandoverQueue({ branchId, onOpenSale }: HandoverQueueProps) {
     setSearch(debouncedSearch);
   }, [debouncedSearch, setSearch]);
 
+  const listFilterFields: ListFilterField[] = useMemo(
+    () => [
+      {
+        type: "select",
+        id: "queueView",
+        label: "Vista de cola",
+        value: tab,
+        emptyValue: "TODAY",
+        options: QUEUE_TABS,
+      },
+      {
+        type: "select",
+        id: "sort",
+        label: "Ordenar",
+        value: sort,
+        emptyValue: "NEWEST",
+        options: SORT_OPTIONS,
+      },
+      {
+        type: "select",
+        id: "branch",
+        label: "Sucursal de entrega",
+        value: branchId === null ? ALL_BRANCHES : String(branchId),
+        emptyValue: ALL_BRANCHES,
+        options: [
+          { label: "Todas las sucursales", value: ALL_BRANCHES },
+          ...branches.map((branch) => ({
+            label: branch.name,
+            value: String(branch.id),
+          })),
+        ],
+      },
+      {
+        type: "dateRange",
+        id: "date",
+        label: "Fecha de venta",
+        dateFrom: tab === "TODAY" ? "" : dateFrom,
+        dateTo: tab === "TODAY" ? "" : dateTo,
+      },
+    ],
+    [tab, sort, branchId, branches, dateFrom, dateTo],
+  );
+
+  const handleListFiltersApply = useCallback(
+    (values: ListFilterValues) => {
+      const date =
+        values.date &&
+        typeof values.date === "object" &&
+        !Array.isArray(values.date)
+          ? values.date
+          : { dateFrom: "", dateTo: "" };
+      const hasDateRange = Boolean(date.dateFrom || date.dateTo);
+      let nextTab: QueueTab = isQueueTab(values.queueView)
+        ? values.queueView
+        : "TODAY";
+      // Un rango propio sustituye a "Hoy" (que fija el día actual).
+      if (nextTab === "TODAY" && hasDateRange) nextTab = "READY";
+
+      setTab(nextTab);
+      setSort(isQueueSort(values.sort) ? values.sort : "NEWEST");
+      setDateFrom(nextTab === "TODAY" ? "" : date.dateFrom);
+      setDateTo(nextTab === "TODAY" ? "" : date.dateTo);
+      onBranchIdChange(
+        typeof values.branch === "string" && values.branch !== ALL_BRANCHES
+          ? Number(values.branch)
+          : null,
+      );
+      setPage(0);
+    },
+    [onBranchIdChange, setPage],
+  );
+
   const handleCodeScanned = (code: string) => {
     const saleId = parseSaleQr(code);
     if (saleId !== null) {
@@ -136,31 +222,12 @@ export function HandoverQueue({ branchId, onOpenSale }: HandoverQueueProps) {
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <TabFilters
-            tabs={QUEUE_TABS}
-            activeTab={tab}
-            onTabChange={(value) => setTab(value as QueueTab)}
-            selectFilters={[
-              {
-                label: "Ordenar",
-                value: sort,
-                options: SORT_OPTIONS,
-                onChange: (value) => {
-                  if (isQueueSort(value)) setSort(value);
-                },
-                minWidth: 200,
-              },
-            ]}
-            dateRangeFilter={{
-              label: "Fecha de venta",
-              dateFrom: from,
-              dateTo: to,
-              onChange: (range) => {
-                setDateFrom(range.startDate);
-                setDateTo(range.endDate);
-                // Un rango propio sustituye a "Hoy" (que fija el día actual).
-                if (tab === "TODAY") setTab("READY");
-              },
-            }}
+            tabs={[]}
+            activeTab=""
+            onTabChange={() => undefined}
+            filterLayout="modal"
+            listFilterFields={listFilterFields}
+            onListFiltersApply={handleListFiltersApply}
             showSearch
             searchValue={searchInput}
             onSearchChange={setSearchInput}

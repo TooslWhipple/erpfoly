@@ -20,8 +20,8 @@ import {
   FiltersRow,
   TabsSlot,
   ToolbarSlot,
+  FilterSearchField,
 } from "./styles";
-import { FormTextField } from "../Form";
 import { FormSelect } from "../Form/FormSelect";
 import { FieldLabel, FieldWrapper } from "../Form/FormSelect.styles";
 import { DateRangeFilter } from "../DateRangePopover";
@@ -473,7 +473,7 @@ export function TabFilters({
                         flex: { sm: 1 },
                       }}
                     >
-                      <FormTextField
+                      <FilterSearchField
                         placeholder={searchPlaceholder}
                         value={searchValue}
                         onChange={handleSearchChange}

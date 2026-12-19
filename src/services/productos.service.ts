@@ -334,6 +334,7 @@ export type ProductDetailDto = {
     id: number;
     departmentId: number;
     lineId: number;
+    line?: { id: number; name: string; code: string | null } | null;
     code: string;
     shortName: string;
     description: string;

@@ -21,6 +21,18 @@ export const PAYROLL_CREDIT_MANAGER_ROLE_CODES: string[] = [
   ROLE_CODES.ANALISTA_DE_CREDITO,
 ];
 
+// Roles a los que se les puede asignar una caja de cobro. Debe mantenerse en
+// sync con `CASH_REGISTER_ASSIGNEE_ROLE_CODES` en
+// `Apifoly/src/modules/role/constants/role-codes.ts`.
+export const CASH_REGISTER_ASSIGNEE_ROLE_CODES: string[] = [
+  ROLE_CODES.CAJERO,
+  ROLE_CODES.GERENTE,
+];
+
+export function isCashRegisterAssigneeRoleCode(code: string | null | undefined): boolean {
+  return code != null && CASH_REGISTER_ASSIGNEE_ROLE_CODES.includes(code);
+}
+
 export function isDriverRoleCode(code: string | undefined): boolean {
   return code === ROLE_CODES.CHOFER || code === ROLE_CODES.AYUDANTE_CHOFER;
 }

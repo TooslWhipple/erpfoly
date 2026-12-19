@@ -38,7 +38,7 @@ import {
     CATALOG_USERS_UPDATE,
     CASH_REGISTERS_UPDATE,
 } from "@/lib/permissions";
-import { ROLE_CODES } from "@/constants/role-codes";
+import { isCashRegisterAssigneeRoleCode } from "@/constants/role-codes";
 import { useDebouncedInput } from "@/hooks/useDebouncedValue";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -340,13 +340,13 @@ export default function Usuarios() {
 
         if (currentId != null && selectedId != null && selectedId !== currentId) {
             showError(
-                "El cajero ya tiene una caja asignada. Desasígnala primero con «Sin caja».",
+                "El usuario ya tiene una caja asignada. Desasígnala primero con «Sin caja».",
             );
             return;
         }
 
         if (selectedId != null && assignUser.branchIds.length === 0) {
-            showError("El cajero no tiene una sucursal asignada");
+            showError("El usuario no tiene una sucursal asignada");
             return;
         }
 
@@ -465,12 +465,12 @@ export default function Usuarios() {
 
     const noBranchHelper =
         userBranchIds.length === 0
-            ? "El cajero no tiene sucursal; no hay cajas disponibles para asignar."
+            ? "El usuario no tiene sucursal; no hay cajas disponibles para asignar."
             : cashRegisterOptions.length <= 1
-              ? "No hay cajas libres en las sucursales del cajero."
+              ? "No hay cajas libres en las sucursales del usuario."
               : assignConfirmDisabled
-                ? "Debes elegir una caja; un cajero solo puede tener una."
-                : "Un cajero solo puede tener una caja asignada.";
+                ? "Debes elegir una caja; un usuario solo puede tener una."
+                : "Un usuario solo puede tener una caja asignada.";
 
     const columns: Column<User>[] = [
         {
@@ -551,7 +551,7 @@ export default function Usuarios() {
             onClick: handleOpenAssign,
             permission: CASH_REGISTERS_UPDATE,
             hidden: (row) =>
-                row.roleCode !== ROLE_CODES.CAJERO || !canAssignCashRegister,
+                !isCashRegisterAssigneeRoleCode(row.roleCode) || !canAssignCashRegister,
         },
         {
             id: "reset-access",
@@ -625,7 +625,7 @@ export default function Usuarios() {
                 open={assignState.open}
                 onClose={handleCloseAssign}
                 title={assignUser ? `Asignar caja — ${assignUser.fullName}` : "Asignar caja"}
-                description="Un cajero solo puede tener una caja asignada, aunque tenga varias sucursales."
+                description="Un usuario solo puede tener una caja asignada, aunque tenga varias sucursales."
                 fields={assignCashRegisterFormFields}
                 defaultValues={assignDefaultValues}
                 defaultValuesKey={
@@ -656,7 +656,7 @@ export default function Usuarios() {
                         {userBranchNames.length > 0 && (
                             <Stack spacing={1}>
                                 <Typography variant="body2" color="text.secondary">
-                                    Sucursales del cajero:
+                                    Sucursales del usuario:
                                 </Typography>
                                 <ChipGroup items={userBranchNames} maxVisible={6} />
                             </Stack>
@@ -689,7 +689,7 @@ export default function Usuarios() {
                                             assignRefreshing ||
                                             cashRegistersQuery.isPending
                                         }
-                                        noOptionsText="Sin cajas en las sucursales del cajero"
+                                        noOptionsText="Sin cajas en las sucursales del usuario"
                                     />
                                 );
                             }}

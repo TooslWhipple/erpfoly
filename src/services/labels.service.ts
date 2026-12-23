@@ -70,10 +70,50 @@ export async function fetchLabelPdf(
   }
 }
 
+/** Active, in-date promotion that applies to a product label. */
+export interface EtiquetaVentaPromotionOption {
+  promotionId: number;
+  code: string;
+  name: string;
+  /** Percent points, 0–100. */
+  discountRate: number;
+  /** Enganche percent points, 0–100. */
+  advanceRate: number;
+  /** Ordered by credit term id; the printed label uses the first one. */
+  creditTermMonths: number[];
+  purchaseTypeCodes: string[];
+  startDate: string;
+  endDate: string | null;
+}
+
+export interface EtiquetaVentaPromotionsResponse {
+  /**
+   * Price the label prints as "Precio de lista": stored last_price when
+   * present, otherwise cost + department margin + IVA. Same value as the PDF.
+   */
+  shelfListPrice: number;
+  promotions: EtiquetaVentaPromotionOption[];
+}
+
+export async function getEtiquetaVentaPromotions(
+  productId: number,
+  branchId?: number | null,
+): Promise<EtiquetaVentaPromotionsResponse> {
+  const result = await get<EtiquetaVentaPromotionsResponse>(
+    `/labels/etiqueta-venta/products/${productId}/promotions`,
+    branchId != null ? { params: { branchId } } : undefined,
+  );
+  if (result.error) {
+    throw new Error(result.error.message);
+  }
+  return result.data ?? { shelfListPrice: 0, promotions: [] };
+}
+
 export interface FetchEtiquetaVentaPdfPayload {
   productId: number;
   quantity: number;
   promotionId?: number | null;
+  branchId?: number | null;
 }
 
 /** Product-driven sale labels (`etiqueta-venta`). */
@@ -83,9 +123,8 @@ export async function fetchEtiquetaVentaPdf(
   return fetchLabelPdf("etiqueta-venta", {
     productId: payload.productId,
     quantity: payload.quantity,
-    ...(payload.promotionId != null
-      ? { promotionId: payload.promotionId }
-      : { promotionId: null }),
+    promotionId: payload.promotionId ?? null,
+    branchId: payload.branchId ?? null,
   });
 }
 

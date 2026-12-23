@@ -1,8 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, CircularProgress, Stack, Typography } from "@mui/material";
-import { OpenInNew as OpenInNewIcon } from "@mui/icons-material";
+import {
+  Alert,
+  CircularProgress,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { Minus, Plus, TriangleAlert } from "lucide-react";
 import numeral from "numeral";
 import { SideModal } from "@/components";
@@ -11,22 +19,19 @@ import {
   PrinterNotConfiguredError,
   useLabelPrinter,
 } from "@/hooks/printing/useLabelPrinter";
+import { getProductById } from "@/services/productos.service";
 import {
-  getProductById,
-  type ProductDetailPromotionDto,
-} from "@/services/productos.service";
+  getEtiquetaVentaPromotions,
+  type EtiquetaVentaPromotionOption,
+} from "@/services/labels.service";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import { RED_PAPER_PRINT_WARNING } from "@/lib/product-end-of-life";
 import {
-  ActiveBadge,
   DiscountAmount,
-  DiscountBadge,
   FinalPriceRow,
   PrintButton,
   ProductCard,
   ProductThumb,
-  PromoCard,
-  PromosHeader,
   QuantityRow,
   QuantityValue,
   StepperButton,
@@ -37,21 +42,39 @@ import {
 
 const MAX_LABEL_QUANTITY = 200;
 const NONE_PROMO_ID = "none";
+/** Printed when the promotion has no credit terms (backend default). */
+const DEFAULT_CREDIT_TERM_MONTHS = 12;
+
+/** Same rounding as the label PDF mapper so preview and print match. */
+function roundMoney(amount: number): number {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return Math.round(safe * 100) / 100;
+}
 
 function computePromotionalPrice(
   basePrice: number,
   discountRatePercent: number,
 ): number {
   const clamped = Math.min(100, Math.max(0, discountRatePercent));
-  return basePrice * (1 - clamped / 100);
+  return roundMoney(basePrice * (1 - clamped / 100));
 }
 
-function promotionOriginLabel(promo: ProductDetailPromotionDto): string {
-  const supplierIds = promo.payload.supplierIds ?? [];
-  if (supplierIds.length > 0) {
-    return "Promoción configurada en Proveedor";
-  }
-  return "Promoción configurada en el artículo";
+function formatPercent(value: number): string {
+  return `${numeral(value).format("0,0.[00]")}%`;
+}
+
+function formatMonths(months: number[]): string {
+  const unique = [...new Set(months)].sort((a, b) => a - b);
+  if (unique.length === 0) return "";
+  if (unique.length === 1) return `${unique[0]} meses`;
+  const head = unique.slice(0, -1).join(", ");
+  return `${head} y ${unique[unique.length - 1]} meses`;
+}
+
+function promotionOptionLabel(promo: EtiquetaVentaPromotionOption): string {
+  return promo.discountRate > 0
+    ? `${promo.name} (${formatPercent(promo.discountRate)})`
+    : promo.name;
 }
 
 function resolveProductImage(
@@ -71,11 +94,11 @@ export interface PrintProductLabelsModalProps {
   productId: number;
   productName: string;
   productSku: string;
-  /** Shelf/list price from inventory (preferred over product cost). */
-  listPrice: number;
   /** Discontinued products print the liquidation tag, which goes on red paper. */
   isDiscontinued: boolean;
   imageUrl?: string | null;
+  /** Branch used to filter branch-restricted promotions; omit for any configured branch. */
+  branchId?: number | null;
 }
 
 export function PrintProductLabelsModal({
@@ -84,9 +107,9 @@ export function PrintProductLabelsModal({
   productId,
   productName,
   productSku,
-  listPrice,
   isDiscontinued,
   imageUrl: imageUrlProp,
+  branchId = null,
 }: PrintProductLabelsModalProps) {
   const showError = useSnackbarStore((s) => s.showError);
   const showSuccess = useSnackbarStore((s) => s.showSuccess);
@@ -100,11 +123,16 @@ export function PrintProductLabelsModal({
 
   const [quantity, setQuantity] = useState(1);
   const [selectedPromoKey, setSelectedPromoKey] = useState<string>(NONE_PROMO_ID);
-  const [promotions, setPromotions] = useState<ProductDetailPromotionDto[]>([]);
+  const [promotions, setPromotions] = useState<EtiquetaVentaPromotionOption[]>(
+    [],
+  );
   const [resolvedImage, setResolvedImage] = useState<string | null>(
     imageUrlProp ?? null,
   );
+  /** Same price the PDF prints; comes from the backend, not recomputed here. */
+  const [shelfListPrice, setShelfListPrice] = useState(0);
   const [loadingPromos, setLoadingPromos] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [printerSetupOpen, setPrinterSetupOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
 
@@ -114,32 +142,44 @@ export function PrintProductLabelsModal({
     setQuantity(1);
     setSelectedPromoKey(NONE_PROMO_ID);
     setResolvedImage(imageUrlProp ?? null);
+    setShelfListPrice(0);
+    setPromotions([]);
+    setLoadFailed(false);
     setLoadingPromos(true);
 
     let cancelled = false;
     void (async () => {
       try {
-        const result = await getProductById(productId);
+        const data = await getEtiquetaVentaPromotions(productId, branchId);
         if (cancelled) return;
-        if (result.error || !result.data) {
-          setPromotions([]);
-          return;
-        }
-        setPromotions(result.data.promotions ?? []);
-        if (!imageUrlProp) {
-          setResolvedImage(resolveProductImage(result.data.images));
-        }
+        setShelfListPrice(data.shelfListPrice);
+        setPromotions(data.promotions);
       } catch {
-        if (!cancelled) setPromotions([]);
+        if (cancelled) return;
+        setPromotions([]);
+        setLoadFailed(true);
       } finally {
         if (!cancelled) setLoadingPromos(false);
       }
     })();
 
+    if (!imageUrlProp) {
+      void (async () => {
+        try {
+          const result = await getProductById(productId);
+          if (!cancelled && result.data) {
+            setResolvedImage(resolveProductImage(result.data.images));
+          }
+        } catch {
+          // The label can be printed without a thumbnail.
+        }
+      })();
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [open, productId, imageUrlProp]);
+  }, [open, productId, branchId, imageUrlProp]);
 
   const selectedPromotion = useMemo(() => {
     if (selectedPromoKey === NONE_PROMO_ID) return null;
@@ -147,11 +187,34 @@ export function PrintProductLabelsModal({
     return promotions.find((p) => p.promotionId === id) ?? null;
   }, [selectedPromoKey, promotions]);
 
-  const discountRate = selectedPromotion?.payload.discountRate ?? 0;
+  const roundedListPrice = roundMoney(Math.max(0, shelfListPrice));
+  const discountRate = selectedPromotion?.discountRate ?? 0;
   const finalPrice = selectedPromotion
-    ? computePromotionalPrice(listPrice, discountRate)
-    : listPrice;
-  const discountAmount = Math.max(0, listPrice - finalPrice);
+    ? computePromotionalPrice(roundedListPrice, discountRate)
+    : roundedListPrice;
+  const discountAmount = Math.max(0, roundMoney(roundedListPrice - finalPrice));
+
+  const creditTerms = useMemo(() => {
+    if (!selectedPromotion) return null;
+    const advanceRate = Math.max(0, selectedPromotion.advanceRate);
+    const printedMonths = Math.max(
+      1,
+      selectedPromotion.creditTermMonths[0] ?? DEFAULT_CREDIT_TERM_MONTHS,
+    );
+    const downPaymentAmount = roundMoney(
+      roundedListPrice * (advanceRate / 100),
+    );
+    const installmentAmount = roundMoney(
+      (roundedListPrice - downPaymentAmount) / printedMonths,
+    );
+    return {
+      advanceRate,
+      monthsLabel: formatMonths(selectedPromotion.creditTermMonths),
+      printedMonths,
+      downPaymentAmount,
+      installmentAmount,
+    };
+  }, [selectedPromotion, roundedListPrice]);
 
   const decrement = () => setQuantity((q) => Math.max(1, q - 1));
   const increment = () =>
@@ -164,6 +227,7 @@ export function PrintProductLabelsModal({
         productId,
         quantity,
         promotionId: selectedPromotion?.promotionId ?? null,
+        branchId,
       });
       showSuccess(
         quantity === 1
@@ -189,6 +253,7 @@ export function PrintProductLabelsModal({
     productId,
     quantity,
     selectedPromotion,
+    branchId,
     showSuccess,
     showError,
     onClose,
@@ -233,7 +298,7 @@ export function PrintProductLabelsModal({
             variant="contained"
             color="primary"
             onClick={handlePrintClick}
-            disabled={isBusy || listPrice < 0}
+            disabled={isBusy || loadingPromos}
             startIcon={
               isBusy ? (
                 <CircularProgress size={16} color="inherit" />
@@ -300,99 +365,46 @@ export function PrintProductLabelsModal({
           </StepperControl>
         </QuantityRow>
 
-        {!loadingPromos && promotions.length > 0 && (
-          <Stack spacing={1.5}>
-            <PromosHeader>
-              <Typography variant="subtitle2" fontWeight={600}>
-                Promociones aplicadas
-              </Typography>
-              <ActiveBadge
-                size="small"
-                label={`${promotions.length} Activa${promotions.length === 1 ? "" : "s"}`}
-              />
-            </PromosHeader>
-
-            <Stack spacing={1}>
-              <PromoCard
-                selected={selectedPromoKey === NONE_PROMO_ID}
-                onClick={() => setSelectedPromoKey(NONE_PROMO_ID)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedPromoKey(NONE_PROMO_ID);
-                  }
-                }}
-              >
-                <Stack spacing={0.5} minWidth={0}>
-                  <Typography variant="body1" fontWeight={600}>
-                    Sin promoción
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    Precio de lista sin descuento
-                  </Typography>
-                </Stack>
-                <Typography variant="subtitle1" fontWeight={700}>
-                  {numeral(listPrice).format("$0,0.00")}
-                </Typography>
-              </PromoCard>
-
-              {promotions.map((promo) => {
-                const key = String(promo.promotionId);
-                const price = computePromotionalPrice(
-                  listPrice,
-                  promo.payload.discountRate,
-                );
-                const selected = selectedPromoKey === key;
-                return (
-                  <PromoCard
-                    key={key}
-                    selected={selected}
-                    onClick={() => setSelectedPromoKey(key)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedPromoKey(key);
-                      }
-                    }}
-                  >
-                    <Stack spacing={0.5} minWidth={0}>
-                      <Stack
-                        direction="row"
-                        alignItems="center"
-                        spacing={1}
-                        flexWrap="wrap"
-                      >
-                        <Typography variant="body1" fontWeight={600}>
-                          {promo.payload.name}
-                        </Typography>
-                        <DiscountBadge
-                          size="small"
-                          label={`${numeral(promo.payload.discountRate).format("0,0.[00]")}%`}
-                        />
-                      </Stack>
-                      <Stack direction="row" alignItems="center" spacing={0.5}>
-                        <Typography variant="body2" color="text.secondary">
-                          {promotionOriginLabel(promo)}
-                        </Typography>
-                        {(promo.payload.supplierIds?.length ?? 0) > 0 && (
-                          <OpenInNewIcon
-                            sx={{ fontSize: 14, color: "text.secondary" }}
-                          />
-                        )}
-                      </Stack>
-                    </Stack>
-                    <Typography variant="subtitle1" fontWeight={700}>
-                      {numeral(price).format("$0,0.00")}
-                    </Typography>
-                  </PromoCard>
-                );
-              })}
-            </Stack>
+        {loadingPromos ? (
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <CircularProgress size={16} />
+            <Typography variant="body2" color="text.secondary">
+              Consultando precio y promociones vigentes…
+            </Typography>
           </Stack>
+        ) : loadFailed ? (
+          <Alert severity="warning">
+            No se pudo consultar el precio ni las promociones. Puedes imprimir
+            con el precio de lista vigente; la etiqueta lo calcula al generarse.
+          </Alert>
+        ) : promotions.length > 0 ? (
+          <FormControl fullWidth size="small" disabled={isBusy}>
+            <InputLabel id="print-labels-promotion-label">
+              Promoción a aplicar
+            </InputLabel>
+            <Select
+              labelId="print-labels-promotion-label"
+              label="Promoción a aplicar"
+              value={selectedPromoKey}
+              onChange={(e) => setSelectedPromoKey(String(e.target.value))}
+            >
+              <MenuItem value={NONE_PROMO_ID}>
+                Sin promoción (Precio de lista)
+              </MenuItem>
+              {promotions.map((promo) => (
+                <MenuItem
+                  key={promo.promotionId}
+                  value={String(promo.promotionId)}
+                >
+                  {promotionOptionLabel(promo)}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            No hay promociones activas para este artículo.
+          </Typography>
         )}
 
         <SummarySection>
@@ -401,18 +413,50 @@ export function PrintProductLabelsModal({
               Precio original
             </Typography>
             <Typography variant="body2" fontWeight={600}>
-              {numeral(listPrice).format("$0,0.00")}
+              {loadingPromos || loadFailed
+                ? "—"
+                : numeral(roundedListPrice).format("$0,0.00")}
             </Typography>
           </SummaryRow>
           {discountRate > 0 && (
             <SummaryRow>
               <Typography variant="body2" color="text.secondary">
-                {`Descuento aplicado (${numeral(discountRate).format("0,0.[00]")}%)`}
+                {`Descuento aplicado (${formatPercent(discountRate)})`}
               </Typography>
               <DiscountAmount variant="body2">
                 -{numeral(discountAmount).format("$0,0.00")}
               </DiscountAmount>
             </SummaryRow>
+          )}
+          {creditTerms && (
+            <>
+              <SummaryRow>
+                <Typography variant="body2" color="text.secondary">
+                  {`Enganche (${formatPercent(creditTerms.advanceRate)})`}
+                </Typography>
+                <Typography variant="body2" fontWeight={600}>
+                  {numeral(creditTerms.downPaymentAmount).format("$0,0.00")}
+                </Typography>
+              </SummaryRow>
+              {creditTerms.monthsLabel && (
+                <SummaryRow>
+                  <Typography variant="body2" color="text.secondary">
+                    Plazos disponibles
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {creditTerms.monthsLabel}
+                  </Typography>
+                </SummaryRow>
+              )}
+              <SummaryRow>
+                <Typography variant="body2" color="text.secondary">
+                  {`Mensualidad en etiqueta (${creditTerms.printedMonths} meses)`}
+                </Typography>
+                <Typography variant="body2" fontWeight={600}>
+                  {numeral(creditTerms.installmentAmount).format("$0,0.00")}
+                </Typography>
+              </SummaryRow>
+            </>
           )}
           <FinalPriceRow>
             <Stack spacing={0.25}>
@@ -420,13 +464,15 @@ export function PrintProductLabelsModal({
                 Precio final por etiqueta
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {discountRate > 0
-                  ? "Neto con promociones aplicadas"
+                {selectedPromotion
+                  ? `Con promoción ${selectedPromotion.name}`
                   : "Precio de lista"}
               </Typography>
             </Stack>
             <Typography variant="h5" fontWeight={700}>
-              {numeral(finalPrice).format("$0,0.00")}
+              {loadingPromos || loadFailed
+                ? "—"
+                : numeral(finalPrice).format("$0,0.00")}
             </Typography>
           </FinalPriceRow>
         </SummarySection>

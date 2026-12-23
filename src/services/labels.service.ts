@@ -70,10 +70,41 @@ export async function fetchLabelPdf(
   }
 }
 
+/** Active, in-date promotion that applies to a product label. */
+export interface EtiquetaVentaPromotionOption {
+  promotionId: number;
+  code: string;
+  name: string;
+  /** Percent points, 0–100. */
+  discountRate: number;
+  /** Enganche percent points, 0–100. */
+  advanceRate: number;
+  /** Ordered by credit term id; the printed label uses the first one. */
+  creditTermMonths: number[];
+  purchaseTypeCodes: string[];
+  startDate: string;
+  endDate: string | null;
+}
+
+export async function getEtiquetaVentaPromotions(
+  productId: number,
+  branchId?: number | null,
+): Promise<EtiquetaVentaPromotionOption[]> {
+  const result = await get<EtiquetaVentaPromotionOption[]>(
+    `/labels/etiqueta-venta/products/${productId}/promotions`,
+    branchId != null ? { params: { branchId } } : undefined,
+  );
+  if (result.error) {
+    throw new Error(result.error.message);
+  }
+  return result.data ?? [];
+}
+
 export interface FetchEtiquetaVentaPdfPayload {
   productId: number;
   quantity: number;
   promotionId?: number | null;
+  branchId?: number | null;
 }
 
 /** Product-driven sale labels (`etiqueta-venta`). */
@@ -83,9 +114,8 @@ export async function fetchEtiquetaVentaPdf(
   return fetchLabelPdf("etiqueta-venta", {
     productId: payload.productId,
     quantity: payload.quantity,
-    ...(payload.promotionId != null
-      ? { promotionId: payload.promotionId }
-      : { promotionId: null }),
+    promotionId: payload.promotionId ?? null,
+    branchId: payload.branchId ?? null,
   });
 }
 

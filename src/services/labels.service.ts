@@ -86,18 +86,27 @@ export interface EtiquetaVentaPromotionOption {
   endDate: string | null;
 }
 
+export interface EtiquetaVentaPromotionsResponse {
+  /**
+   * Price the label prints as "Precio de lista": stored last_price when
+   * present, otherwise cost + department margin + IVA. Same value as the PDF.
+   */
+  shelfListPrice: number;
+  promotions: EtiquetaVentaPromotionOption[];
+}
+
 export async function getEtiquetaVentaPromotions(
   productId: number,
   branchId?: number | null,
-): Promise<EtiquetaVentaPromotionOption[]> {
-  const result = await get<EtiquetaVentaPromotionOption[]>(
+): Promise<EtiquetaVentaPromotionsResponse> {
+  const result = await get<EtiquetaVentaPromotionsResponse>(
     `/labels/etiqueta-venta/products/${productId}/promotions`,
     branchId != null ? { params: { branchId } } : undefined,
   );
   if (result.error) {
     throw new Error(result.error.message);
   }
-  return result.data ?? [];
+  return result.data ?? { shelfListPrice: 0, promotions: [] };
 }
 
 export interface FetchEtiquetaVentaPdfPayload {

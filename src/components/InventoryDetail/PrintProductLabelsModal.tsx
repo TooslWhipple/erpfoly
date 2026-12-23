@@ -94,8 +94,6 @@ export interface PrintProductLabelsModalProps {
   productId: number;
   productName: string;
   productSku: string;
-  /** Shelf/list price from inventory (preferred over product cost). */
-  listPrice: number;
   /** Discontinued products print the liquidation tag, which goes on red paper. */
   isDiscontinued: boolean;
   imageUrl?: string | null;
@@ -109,7 +107,6 @@ export function PrintProductLabelsModal({
   productId,
   productName,
   productSku,
-  listPrice,
   isDiscontinued,
   imageUrl: imageUrlProp,
   branchId = null,
@@ -132,7 +129,10 @@ export function PrintProductLabelsModal({
   const [resolvedImage, setResolvedImage] = useState<string | null>(
     imageUrlProp ?? null,
   );
+  /** Same price the PDF prints; comes from the backend, not recomputed here. */
+  const [shelfListPrice, setShelfListPrice] = useState(0);
   const [loadingPromos, setLoadingPromos] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [printerSetupOpen, setPrinterSetupOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
 
@@ -142,15 +142,22 @@ export function PrintProductLabelsModal({
     setQuantity(1);
     setSelectedPromoKey(NONE_PROMO_ID);
     setResolvedImage(imageUrlProp ?? null);
+    setShelfListPrice(0);
+    setPromotions([]);
+    setLoadFailed(false);
     setLoadingPromos(true);
 
     let cancelled = false;
     void (async () => {
       try {
-        const rows = await getEtiquetaVentaPromotions(productId, branchId);
-        if (!cancelled) setPromotions(rows);
+        const data = await getEtiquetaVentaPromotions(productId, branchId);
+        if (cancelled) return;
+        setShelfListPrice(data.shelfListPrice);
+        setPromotions(data.promotions);
       } catch {
-        if (!cancelled) setPromotions([]);
+        if (cancelled) return;
+        setPromotions([]);
+        setLoadFailed(true);
       } finally {
         if (!cancelled) setLoadingPromos(false);
       }
@@ -180,7 +187,7 @@ export function PrintProductLabelsModal({
     return promotions.find((p) => p.promotionId === id) ?? null;
   }, [selectedPromoKey, promotions]);
 
-  const roundedListPrice = roundMoney(Math.max(0, listPrice));
+  const roundedListPrice = roundMoney(Math.max(0, shelfListPrice));
   const discountRate = selectedPromotion?.discountRate ?? 0;
   const finalPrice = selectedPromotion
     ? computePromotionalPrice(roundedListPrice, discountRate)
@@ -291,7 +298,7 @@ export function PrintProductLabelsModal({
             variant="contained"
             color="primary"
             onClick={handlePrintClick}
-            disabled={isBusy || listPrice < 0}
+            disabled={isBusy || loadingPromos}
             startIcon={
               isBusy ? (
                 <CircularProgress size={16} color="inherit" />
@@ -362,9 +369,14 @@ export function PrintProductLabelsModal({
           <Stack direction="row" alignItems="center" spacing={1}>
             <CircularProgress size={16} />
             <Typography variant="body2" color="text.secondary">
-              Buscando promociones vigentes…
+              Consultando precio y promociones vigentes…
             </Typography>
           </Stack>
+        ) : loadFailed ? (
+          <Alert severity="warning">
+            No se pudo consultar el precio ni las promociones. Puedes imprimir
+            con el precio de lista vigente; la etiqueta lo calcula al generarse.
+          </Alert>
         ) : promotions.length > 0 ? (
           <FormControl fullWidth size="small" disabled={isBusy}>
             <InputLabel id="print-labels-promotion-label">
@@ -401,7 +413,9 @@ export function PrintProductLabelsModal({
               Precio original
             </Typography>
             <Typography variant="body2" fontWeight={600}>
-              {numeral(roundedListPrice).format("$0,0.00")}
+              {loadingPromos || loadFailed
+                ? "—"
+                : numeral(roundedListPrice).format("$0,0.00")}
             </Typography>
           </SummaryRow>
           {discountRate > 0 && (
@@ -456,7 +470,9 @@ export function PrintProductLabelsModal({
               </Typography>
             </Stack>
             <Typography variant="h5" fontWeight={700}>
-              {numeral(finalPrice).format("$0,0.00")}
+              {loadingPromos || loadFailed
+                ? "—"
+                : numeral(finalPrice).format("$0,0.00")}
             </Typography>
           </FinalPriceRow>
         </SummarySection>

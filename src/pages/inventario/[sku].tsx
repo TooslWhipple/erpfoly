@@ -307,19 +307,6 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
     { value: "technical", label: "Ficha técnica" },
   ];
 
-  const labelListPrice = useMemo(() => {
-    const branchPrices = branchInventory
-      .map((b) => b.price)
-      .filter((p) => Number.isFinite(p) && p > 0);
-    if (branchPrices.length > 0) {
-      return Math.max(...branchPrices);
-    }
-    if (pricingStrategy.listPrice > 0) {
-      return pricingStrategy.listPrice;
-    }
-    return 0;
-  }, [branchInventory, pricingStrategy.listPrice]);
-
   if (!sku || loading || !inventoryDetail) {
     return (
       <Stack spacing={3}>
@@ -439,7 +426,6 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
           productId={productIdNum}
           productName={inventoryDetail.name}
           productSku={inventoryDetail.code || inventoryDetail.sku}
-          listPrice={labelListPrice}
           isDiscontinued={inventoryDetail.isDiscontinued}
           imageUrl={gallery.images[0] ?? null}
           branchId={principalBranchId}

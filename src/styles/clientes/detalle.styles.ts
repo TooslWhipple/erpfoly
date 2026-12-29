@@ -142,6 +142,30 @@ export const CreditBalanceBox = styled("div")(({ theme }) => ({
   gap: theme.spacing(0.25),
 }));
 
+export const ClientHeaderContainer = styled("div")({
+  containerType: "inline-size",
+});
+
+/**
+ * Identity, financial summary and actions in one row when they fit; otherwise
+ * the summary drops to its own row. Measured on the container, not the
+ * viewport, because the sidebar can be expanded or collapsed.
+ */
+export const ClientHeaderGrid = styled("div", {
+  shouldForwardProp: (prop) => prop !== "hasCredit",
+})<{ hasCredit: boolean }>(({ theme, hasCredit }) => ({
+  display: "grid",
+  gap: theme.spacing(2, 3),
+  alignItems: "start",
+  gridTemplateColumns: "minmax(0, 1fr) auto",
+  gridTemplateAreas: `"identity actions" "summary summary"`,
+  [`@container (min-width: ${hasCredit ? 960 : 560}px)`]: {
+    alignItems: "center",
+    gridTemplateColumns: "minmax(0, 1fr) auto auto",
+    gridTemplateAreas: `"identity summary actions"`,
+  },
+}));
+
 export const ClientAvatarWrap = styled("div")({
   position: "relative",
   width: 56,

@@ -214,6 +214,7 @@ import {
 } from "@/utils/discountRequest";
 
 const PT_MAP: Record<string, string[]> = {
+  MSI: ["MSI", "TARJETA_MSI"],
   CASH: ["CONTADO", "CASH", "EFECTIVO"],
   CREDIT: ["CREDITO", "CREDIT", "CRÉDITO"],
   LAYAWAY: ["APARTADO", "LAYAWAY", "APART"],
@@ -578,9 +579,7 @@ export function SaleBuilder({
 
   const [view, setView] = useState<NewSaleView>("form");
   const [discontinuedNotice, setDiscontinuedNotice] = useState(false);
-  const [paymentType, setPaymentType] = useState<"CREDIT" | "CASH" | "LAYAWAY">(
-    "CREDIT",
-  );
+  const [paymentType, setPaymentType] = useState<SalePaymentType>("CREDIT");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [clientSearch, setClientSearch] = useState("");
   const [clientModalOpen, setClientModalOpen] = useState(false);
@@ -1004,14 +1003,14 @@ export function SaleBuilder({
       })),
     );
 
-    let nextPaymentType: "CREDIT" | "CASH" | "LAYAWAY" = "CREDIT";
+    let nextPaymentType: SalePaymentType = "CREDIT";
     if (resumeSaleData.purchaseType) {
       const upper = resumeSaleData.purchaseType.toUpperCase();
       const matched = Object.entries(PT_MAP).find(([, keywords]) =>
         keywords.some((k) => upper.includes(k)),
       );
       if (matched) {
-        nextPaymentType = matched[0] as "CREDIT" | "CASH" | "LAYAWAY";
+        nextPaymentType = matched[0] as SalePaymentType;
         setPaymentType(nextPaymentType);
       }
     }
@@ -1554,6 +1553,9 @@ export function SaleBuilder({
       ) {
         throw new Error(MAX_CASH_SALE_PAYMENT_MESSAGE);
       }
+      if (paymentType === "MSI" && !selectedTerminal) {
+        throw new Error("Selecciona una terminal para el pago con tarjeta");
+      }
 
       const { id: saleId } = await ensureSaleSynced();
 
@@ -1674,32 +1676,48 @@ export function SaleBuilder({
             : totalFinal;
       const allocatedTenders = allocateCheckoutTenders({
         due: tenderDue,
-        cashReceived: cashAmtNum,
-        cards: [
-          ...(cardAmtNum > 0
+        cashReceived: paymentType === "MSI" ? 0 : cashAmtNum,
+        cards:
+          paymentType === "MSI"
             ? [
-              {
-                amount: cardAmtNum,
-                payment_terminal_id: selectedTerminal ?? undefined,
-              },
-            ]
-            : []),
-          ...extraCardTenders.map((card) => ({
-            amount: card.amount,
-            payment_terminal_id: selectedTerminal ?? undefined,
-          })),
-        ],
+                {
+                  amount: roundToCents(tenderDue),
+                  payment_terminal_id: selectedTerminal ?? undefined,
+                },
+              ]
+            : [
+                ...(cardAmtNum > 0
+                  ? [
+                      {
+                        amount: cardAmtNum,
+                        payment_terminal_id: selectedTerminal ?? undefined,
+                      },
+                    ]
+                  : []),
+                ...extraCardTenders.map((card) => ({
+                  amount: card.amount,
+                  payment_terminal_id: selectedTerminal ?? undefined,
+                })),
+              ],
       });
       const tenders =
         allocatedTenders.length > 0
           ? allocatedTenders
-          : [
-            {
-              payment_method: "CASH" as const,
-              amount: roundToCents(tenderDue),
-              received_amount: cashAmtNum || roundToCents(tenderDue),
-            },
-          ];
+          : paymentType === "MSI"
+            ? [
+                {
+                  payment_method: "CARD" as const,
+                  amount: roundToCents(tenderDue),
+                  payment_terminal_id: selectedTerminal ?? undefined,
+                },
+              ]
+            : [
+                {
+                  payment_method: "CASH" as const,
+                  amount: roundToCents(tenderDue),
+                  received_amount: cashAmtNum || roundToCents(tenderDue),
+                },
+              ];
 
       if (paymentType === "CREDIT") {
         if (!identityOk) {
@@ -1911,7 +1929,11 @@ export function SaleBuilder({
     onSuccess: ({ saleId, preview }) => {
       setRevisionPreview(null);
       const charge = chargeFromAcceptedRevision(preview, paymentType);
-      if (paymentType === "CREDIT" || paymentType === "CASH") {
+      if (paymentType === "MSI") {
+        setCashAmount("");
+        setCardAmount(charge.tenderDue.toFixed(2));
+        setExtraCards([]);
+      } else if (paymentType === "CREDIT" || paymentType === "CASH") {
         setCashAmount(charge.tenderDue.toFixed(2));
       }
       if (paymentType === "LAYAWAY") {
@@ -2134,6 +2156,7 @@ export function SaleBuilder({
   const lockedBranch = cartBranch ?? selectionBranch;
 
   const isCardPayment =
+    paymentType === "MSI" ||
     (Boolean(cardAmount) && parseFloat(cardAmount) > 0) ||
     extraCards.some((card) => parseFloat(card.amount.replace(/[^0-9.]/g, "")) > 0);
   const isCheckoutView = view === "checkout";
@@ -2154,11 +2177,15 @@ export function SaleBuilder({
   if (
     isCheckoutView &&
     !paymentTerminalsLoading &&
-    !hasPaymentTerminals &&
-    (cardAmount !== "" || selectedTerminal != null)
+    !hasPaymentTerminals
   ) {
-    setCardAmount("");
-    setSelectedTerminal(null);
+    // MSI keeps the locked card total visible when the branch has no terminals.
+    if (paymentType !== "MSI" && cardAmount !== "") {
+      setCardAmount("");
+    }
+    if (selectedTerminal != null) {
+      setSelectedTerminal(null);
+    }
   }
 
   const isBranchSourceLocked = (src: {
@@ -2559,7 +2586,7 @@ export function SaleBuilder({
   const isMorosoClient = selectedClient?.creditStatus === "MOROSO";
 
   const handlePaymentTypeChange = (value: SalePaymentType) => {
-    if (isMorosoClient && value !== "CASH") return;
+    if (isMorosoClient && value !== "CASH" && value !== "MSI") return;
     if (value === paymentType) return;
     if (value === "CREDIT" && selectedClient?.biometricsPending) {
       setBiometricRequiredModalOpen(true);
@@ -2957,13 +2984,35 @@ export function SaleBuilder({
   );
 
   const PAYMENT_OPTIONS: {
-    value: "CREDIT" | "CASH" | "LAYAWAY";
+    value: SalePaymentType;
     label: string;
   }[] = [
       { value: "CREDIT", label: "Crédito" },
       { value: "CASH", label: "Contado" },
       { value: "LAYAWAY", label: "Apartado" },
+      { value: "MSI", label: "Tarjeta a MSI" },
     ];
+
+  useEffect(() => {
+    if (view !== "checkout" || paymentType !== "MSI") return;
+    const msiCardAmount = roundToCents(totalFinal).toFixed(2);
+    if (cardAmount !== msiCardAmount) {
+      setCardAmount(msiCardAmount);
+    }
+    if (cashAmount !== "") {
+      setCashAmount("");
+    }
+    if (extraCards.length > 0) {
+      setExtraCards([]);
+    }
+  }, [
+    view,
+    paymentType,
+    totalFinal,
+    cardAmount,
+    cashAmount,
+    extraCards.length,
+  ]);
 
   const discountInvalidateModal = (
     <ConfirmModal
@@ -4415,7 +4464,8 @@ export function SaleBuilder({
               showNoTerminalsWarning={
                 !paymentTerminalsLoading && !hasPaymentTerminals
               }
-              showChange
+              restrictedCardOnly={paymentType === "MSI"}
+              showChange={paymentType !== "MSI"}
               change={change}
               canRegister={canRegister}
               isPending={saleOperationPending}
@@ -4606,6 +4656,11 @@ export function SaleBuilder({
           } else {
             if (paymentType === "LAYAWAY" && cashAmount.trim() === "") {
               setCashAmount(layawayEnganche.toFixed(2));
+            }
+            if (paymentType === "MSI") {
+              setCashAmount("");
+              setCardAmount(roundToCents(totalFinal).toFixed(2));
+              setExtraCards([]);
             }
             setView("checkout");
           }
@@ -4892,14 +4947,16 @@ export function SaleBuilder({
               {PAYMENT_OPTIONS.map((opt) => (
                 <Box
                   key={opt.value}
-                  sx={{ flex: "1 1 0", minWidth: 0, display: "flex" }}
+                  sx={{ flex: "1 1 140px", minWidth: 0, display: "flex" }}
                 >
                   <PaymentTypeButton
                     active={paymentType === opt.value}
                     disabled={
                       purchaseTypeMutation.isPending ||
                       layawayTermMutation.isPending ||
-                      (isMorosoClient && opt.value !== "CASH")
+                      (isMorosoClient &&
+                        opt.value !== "CASH" &&
+                        opt.value !== "MSI")
                     }
                     onClick={() => handlePaymentTypeChange(opt.value)}
                     sx={{ width: "100%" }}
@@ -5013,7 +5070,7 @@ export function SaleBuilder({
                       fontWeight={600}
                     >
                       Este cliente está en mora y solo puede realizar compras
-                      de contado.
+                      de contado o tarjeta a MSI.
                     </Typography>
                   </Box>
                 )}
@@ -5065,7 +5122,9 @@ export function SaleBuilder({
                   sx={{ mb: 1.5, cursor: "pointer", ...saleInputSx }}
                 />
 
-                {(paymentType === "CASH" || paymentType === "LAYAWAY") && (
+                {(paymentType === "CASH" ||
+                  paymentType === "LAYAWAY" ||
+                  paymentType === "MSI") && (
                   <Button
                     fullWidth
                     variant="outlined"

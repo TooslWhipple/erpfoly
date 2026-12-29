@@ -11,7 +11,7 @@ export type SaleStatus =
   | "PAID"
   | "CANCELLED";
 
-export type SalePaymentType = "CREDIT" | "CASH" | "LAYAWAY";
+export type SalePaymentType = "CREDIT" | "CASH" | "LAYAWAY" | "MSI";
 
 export type SaleStatusTab =
   | "all"

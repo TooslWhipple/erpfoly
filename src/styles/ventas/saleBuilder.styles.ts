@@ -274,7 +274,7 @@ export const TotalBar = styled('div')(({ theme }) => ({
 
 export const PaymentTypeRow = styled(Stack)(({ theme }) => ({
   flexDirection: "row",
-  flexWrap: "nowrap",
+  flexWrap: "wrap",
   gap: theme.spacing(1),
   width: "100%",
 }));

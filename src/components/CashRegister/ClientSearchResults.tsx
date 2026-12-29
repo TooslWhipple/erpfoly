@@ -23,6 +23,7 @@ const SALE_PAYMENT_TYPE_LABELS: Record<SalePaymentType, string> = {
   CREDIT: "Crédito",
   CASH: "Contado",
   LAYAWAY: "Apartado",
+  MSI: "Tarjeta a MSI",
 };
 
 const saleColumns: DataTableColumn<SaleListItem>[] = [

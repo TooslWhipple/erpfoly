@@ -36,7 +36,7 @@ function formatCurrency(value: number) {
 type EconomicRevisionDialogProps = {
   open: boolean;
   preview: EconomicRevisionPreview | null;
-  paymentType: "CREDIT" | "CASH" | "LAYAWAY";
+  paymentType: "CREDIT" | "CASH" | "LAYAWAY" | "MSI";
   keepsSpecialDiscount: boolean;
   productNameById: (productId: number) => string;
   loading?: boolean;

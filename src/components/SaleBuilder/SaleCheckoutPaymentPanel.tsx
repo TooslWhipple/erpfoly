@@ -79,6 +79,7 @@ export interface SaleCheckoutPaymentPanelProps {
   isPending: boolean;
   amountToPay: number;
   onRegister: () => void;
+  restrictedCardOnly?: boolean;
 }
 
 export function SaleCheckoutPaymentPanel({
@@ -103,8 +104,10 @@ export function SaleCheckoutPaymentPanel({
   isPending,
   amountToPay,
   onRegister,
+  restrictedCardOnly = false,
 }: SaleCheckoutPaymentPanelProps) {
   const theme = useTheme();
+  const cardAmountLocked = restrictedCardOnly || cardPaymentDisabled;
 
   return (
     <CaptureCard>
@@ -113,33 +116,35 @@ export function SaleCheckoutPaymentPanel({
       </Typography>
 
       <Stack spacing={1.5}>
-        <PaymentMethodRow>
-          <Stack direction="row" alignItems="center" spacing={1.5}>
-            <PaymentIconBadge>
-              <DollarSign size={16} color={theme.palette.text.secondary} />
-            </PaymentIconBadge>
-            <Typography variant="body1">Efectivo</Typography>
-          </Stack>
-          <PaymentAmountInput
-            error={exceedsCashLimit}
-            value={cashAmount ? formatNumberInput(cashAmount) : ""}
-            onChange={(e) =>
-              onCashAmountChange(sanitizeAmountInput(e.target.value))
-            }
-            placeholder="0.00"
-            startAdornment={
-              <InputAdornment position="start">
-                <Typography
-                  variant="h6"
-                  color={exceedsCashLimit ? "error.main" : "text.primary"}
-                  sx={{ fontWeight: 400 }}
-                >
-                  $
-                </Typography>
-              </InputAdornment>
-            }
-          />
-        </PaymentMethodRow>
+        {!restrictedCardOnly && (
+          <PaymentMethodRow>
+            <Stack direction="row" alignItems="center" spacing={1.5}>
+              <PaymentIconBadge>
+                <DollarSign size={16} color={theme.palette.text.secondary} />
+              </PaymentIconBadge>
+              <Typography variant="body1">Efectivo</Typography>
+            </Stack>
+            <PaymentAmountInput
+              error={exceedsCashLimit}
+              value={cashAmount ? formatNumberInput(cashAmount) : ""}
+              onChange={(e) =>
+                onCashAmountChange(sanitizeAmountInput(e.target.value))
+              }
+              placeholder="0.00"
+              startAdornment={
+                <InputAdornment position="start">
+                  <Typography
+                    variant="h6"
+                    color={exceedsCashLimit ? "error.main" : "text.primary"}
+                    sx={{ fontWeight: 400 }}
+                  >
+                    $
+                  </Typography>
+                </InputAdornment>
+              }
+            />
+          </PaymentMethodRow>
+        )}
 
         <Stack
           spacing={1.5}
@@ -162,7 +167,8 @@ export function SaleCheckoutPaymentPanel({
                 onCardAmountChange(sanitizeAmountInput(e.target.value))
               }
               placeholder="0.0"
-              disabled={cardPaymentDisabled}
+              disabled={cardAmountLocked}
+              readOnly={restrictedCardOnly}
               startAdornment={
                 <InputAdornment position="start">
                   <Typography
@@ -181,7 +187,7 @@ export function SaleCheckoutPaymentPanel({
               Esta sucursal no tiene terminales activas
             </Alert>
           )}
-          {isCardPayment && !showNoTerminalsWarning && (
+          {(isCardPayment || restrictedCardOnly) && !showNoTerminalsWarning && (
             <Select
               value={selectedTerminal ?? ""}
               onChange={(e) =>
@@ -241,37 +247,39 @@ export function SaleCheckoutPaymentPanel({
         </Stack>
       </Stack>
 
-      <Tooltip
-        title={
-          showNoTerminalsWarning
-            ? "Esta sucursal no tiene terminales activas"
-            : extraCards.length >= MAX_EXTRA_CARDS
-              ? "Máximo dos tarjetas (la principal y una adicional)"
-              : "Divide el cobro en una segunda tarjeta. Usa la misma terminal."
-        }
-      >
-        <Box component="span" sx={{ alignSelf: "flex-start", display: "inline-flex" }}>
-          <Button
-            variant="text"
-            size="small"
-            startIcon={<PlusCircle size={16} />}
-            disabled={
-              showNoTerminalsWarning ||
-              cardPaymentDisabled ||
-              extraCards.length >= MAX_EXTRA_CARDS
-            }
-            onClick={() => {
-              if (extraCards.length >= MAX_EXTRA_CARDS) return;
-              onExtraCardsChange([...extraCards, { amount: "" }]);
-            }}
-            sx={{ px: 1.5 }}
-          >
-            Agregar otra tarjeta
-          </Button>
-        </Box>
-      </Tooltip>
+      {!restrictedCardOnly && (
+        <Tooltip
+          title={
+            showNoTerminalsWarning
+              ? "Esta sucursal no tiene terminales activas"
+              : extraCards.length >= MAX_EXTRA_CARDS
+                ? "Máximo dos tarjetas (la principal y una adicional)"
+                : "Divide el cobro en una segunda tarjeta. Usa la misma terminal."
+          }
+        >
+          <Box component="span" sx={{ alignSelf: "flex-start", display: "inline-flex" }}>
+            <Button
+              variant="text"
+              size="small"
+              startIcon={<PlusCircle size={16} />}
+              disabled={
+                showNoTerminalsWarning ||
+                cardPaymentDisabled ||
+                extraCards.length >= MAX_EXTRA_CARDS
+              }
+              onClick={() => {
+                if (extraCards.length >= MAX_EXTRA_CARDS) return;
+                onExtraCardsChange([...extraCards, { amount: "" }]);
+              }}
+              sx={{ px: 1.5 }}
+            >
+              Agregar otra tarjeta
+            </Button>
+          </Box>
+        </Tooltip>
+      )}
 
-      {extraCards.slice(0, MAX_EXTRA_CARDS).map((card, index) => (
+      {!restrictedCardOnly && extraCards.slice(0, MAX_EXTRA_CARDS).map((card, index) => (
         <Stack key={index} spacing={1} sx={{ pl: 1 }}>
           <PaymentMethodRow>
             <Typography variant="body2">Tarjeta 2</Typography>

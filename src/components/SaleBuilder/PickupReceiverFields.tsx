@@ -62,6 +62,8 @@ export interface PickupReceiverFieldsProps {
   savedPhoneMasked?: string | null;
   disabled?: boolean;
   showErrors?: boolean;
+  /** El detalle de venta ya muestra “Quién recoge”; oculta el título interno. */
+  hideLabel?: boolean;
 }
 
 export function PickupReceiverFields({
@@ -70,6 +72,7 @@ export function PickupReceiverFields({
   savedPhoneMasked,
   disabled,
   showErrors,
+  hideLabel = false,
 }: PickupReceiverFieldsProps) {
   const isThird = value.type === "THIRD_PARTY";
   const nameInvalid =
@@ -78,9 +81,11 @@ export function PickupReceiverFields({
 
   return (
     <Stack spacing={1} sx={{ mb: 1.5 }}>
-      <Typography variant="caption" color="text.secondary">
-        ¿Quién recoge?
-      </Typography>
+      {!hideLabel && (
+        <Typography variant="caption" color="text.secondary">
+          ¿Quién recoge?
+        </Typography>
+      )}
       <ToggleButtonGroup
         exclusive
         fullWidth

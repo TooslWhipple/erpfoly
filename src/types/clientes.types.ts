@@ -47,6 +47,8 @@ export interface ClientDetailHeader {
   curp: string;
   status: ClientStatus | null;
   creditBalance: number;
+  /** Folypuntos disponibles. */
+  loyaltyPoints: number;
   creditApplicationId: number | null;
   creditLine: {
     authorized: number;

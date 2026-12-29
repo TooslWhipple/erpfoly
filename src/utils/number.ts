@@ -2,6 +2,10 @@ const percentFormatter = new Intl.NumberFormat("es-MX", {
   maximumFractionDigits: 2,
 });
 
+const pointsFormatter = new Intl.NumberFormat("es-MX", {
+  maximumFractionDigits: 0,
+});
+
 const mxnFormatter = new Intl.NumberFormat("es-MX", {
   style: "currency",
   currency: "MXN",
@@ -15,6 +19,11 @@ export function formatMxn(value: number): string {
 /** `2.35` → `"2.35%"`, `50` → `"50%"`: up to two decimals, no trailing zeros. */
 export function formatPercent(value: number): string {
   return `${percentFormatter.format(value)}%`;
+}
+
+/** Folypuntos balance: `1250` → `"1,250 pts"`. */
+export function formatPoints(value: number): string {
+  return `${pointsFormatter.format(value)} pts`;
 }
 
 /** Round to 2 decimal places (currency cents). */

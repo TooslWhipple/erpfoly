@@ -12,7 +12,7 @@ import {
 } from "@mui/material";
 import numeral from "numeral";
 import { FileText, Fingerprint, Pencil, Plus } from "lucide-react";
-import { Breadcrumbs, CreditLimitBar, StatusChip, TabFilters } from "@/components";
+import { Breadcrumbs, ClientFinancialSummary, StatusChip, TabFilters } from "@/components";
 import type { BreadcrumbItem } from "@/components/Breadcrumbs";
 import {
   ActivityTab,
@@ -28,7 +28,7 @@ import {
   PaymentsTab,
   InformationTab,
 } from "../components";
-import { Card, ErrorState, ClientAvatarWrap, BiometricsPendingBanner, BiometricsPendingIcon } from "@/styles/clientes/detalle.styles";
+import { Card, ErrorState, ClientAvatarWrap, ClientHeaderContainer, ClientHeaderGrid, BiometricsPendingBanner, BiometricsPendingIcon } from "@/styles/clientes/detalle.styles";
 import { useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -353,8 +353,6 @@ export default function ClientDetailPage() {
   const creditAuthorized = header.creditLine.authorized;
   const creditAvailable = header.creditLine.available ?? 0;
   const creditUsed = Math.max(creditAuthorized - creditAvailable, 0);
-  const creditBalance = header.creditBalance ?? 0;
-  const hasCreditBalance = creditBalance > 0;
   const clientStatus = (header.status ?? "active") as ClientStatus;
   const clientIsActive = isClientActive(clientStatus);
   const canDeactivateClient = hasPermission(CUSTOMERS_DELETE);
@@ -452,118 +450,113 @@ export default function ClientDetailPage() {
     <Stack spacing={3}>
       <Breadcrumbs items={breadcrumbs} showBackButton onBack={handleBack} />
       <Stack spacing={2}>
-        <Stack
-          direction={{ xs: "column", sm: "row" }}
-          spacing={2}
-          justifyContent="space-between"
-          alignItems={{ xs: "flex-start", sm: "center" }}
-        >
-          <Stack direction="row" spacing={2} alignItems="center" flex={1}>
-            <ClientAvatarWrap>
-              <Avatar
-                sx={{
-                  width: 56,
-                  height: 56,
-                  bgcolor: (muiTheme) => muiTheme.palette.app.chip.variants.info.background,
-                  color: "primary.main",
-                  fontWeight: 700,
-                  fontSize: 18,
-                }}
-              >
-                {clientInitials(header.fullName)}
-              </Avatar>
+        <ClientHeaderContainer>
+          <ClientHeaderGrid hasCredit={isCreditClient}>
+            <Stack
+              direction="row"
+              spacing={2}
+              alignItems="center"
+              sx={{ gridArea: "identity" }}
+            >
+              <ClientAvatarWrap>
+                <Avatar
+                  sx={{
+                    width: 56,
+                    height: 56,
+                    bgcolor: (muiTheme) => muiTheme.palette.app.chip.variants.info.background,
+                    color: "primary.main",
+                    fontWeight: 700,
+                    fontSize: 18,
+                  }}
+                >
+                  {clientInitials(header.fullName)}
+                </Avatar>
 
-            </ClientAvatarWrap>
-            <Stack spacing={0.5}>
-              <Typography variant="h5" fontWeight={700}>
-                {header.fullName}
-              </Typography>
-              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                <StatusChip
-                  label={CLIENT_STATUS_LABELS[clientStatus]}
-                  variant={CLIENT_STATUS_VARIANTS[clientStatus]}
-                  size="small"
-                />
-                <StatusChip
-                  label={CLIENT_TYPE_LABELS[clientType]}
-                  variant={clientType === "CREDIT" ? "warning" : "info"}
-                  size="small"
-                />
-                {header.isPayroll ? (
-                  <StatusChip label="Nómina" variant="infoAlt" size="small" />
-                ) : null}
-                <Stack direction="row" spacing={0.5} alignItems="center">
+              </ClientAvatarWrap>
+              <Stack spacing={0.5}>
+                <Typography variant="h5" fontWeight={700}>
+                  {header.fullName}
+                </Typography>
+                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
                   <StatusChip
-                    label={originBranchLabel}
-                    variant="default"
+                    label={CLIENT_STATUS_LABELS[clientStatus]}
+                    variant={CLIENT_STATUS_VARIANTS[clientStatus]}
                     size="small"
                   />
-                  {canEditOriginBranch ? (
-                    <IconButton
-                      size="small"
-                      aria-label="Editar sucursal de origen"
-                      onClick={() => setOriginBranchModalOpen(true)}
-                      sx={{ width: 28, height: 28 }}
-                    >
-                      <Pencil size={14} />
-                    </IconButton>
+                  <StatusChip
+                    label={CLIENT_TYPE_LABELS[clientType]}
+                    variant={clientType === "CREDIT" ? "warning" : "info"}
+                    size="small"
+                  />
+                  {header.isPayroll ? (
+                    <StatusChip label="Nómina" variant="infoAlt" size="small" />
                   ) : null}
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <StatusChip
+                      label={originBranchLabel}
+                      variant="default"
+                      size="small"
+                    />
+                    {canEditOriginBranch ? (
+                      <IconButton
+                        size="small"
+                        aria-label="Editar sucursal de origen"
+                        onClick={() => setOriginBranchModalOpen(true)}
+                        sx={{ width: 28, height: 28 }}
+                      >
+                        <Pencil size={14} />
+                      </IconButton>
+                    ) : null}
+                  </Stack>
                 </Stack>
+                {isCreditClient && (
+                  <Typography variant="body2" color="text.secondary">
+                    Línea de crédito:{" "}
+                    <Box
+                      component="span"
+                      sx={{ color: theme.palette.primary.main }}
+                    >
+                      {formatCurrency(creditAuthorized)}
+                    </Box>
+                  </Typography>
+                )}
               </Stack>
-              {isCreditClient && (
-                <Typography variant="body2" color="text.secondary">
-                  Línea de crédito:{" "}
-                  <Box
-                    component="span"
-                    sx={{ color: theme.palette.primary.main }}
-                  >
-                    {formatCurrency(creditAuthorized)}
-                  </Box>
-                </Typography>
-              )}
             </Stack>
-          </Stack>
-          <Stack
-            direction="row"
-            spacing={1}
-            alignItems="center"
-            sx={{ width: { xs: "100%", sm: "auto" }, justifyContent: "flex-end" }}
-          >
-            {isCreditClient && (
-              <CreditLimitBar
-                creditLimit={creditAuthorized}
-                creditUsed={creditUsed}
-                creditAvailable={creditAvailable}
+            <Box sx={{ gridArea: "summary" }}>
+              <ClientFinancialSummary
+                credit={
+                  isCreditClient
+                    ? {
+                        authorized: creditAuthorized,
+                        used: creditUsed,
+                        available: creditAvailable,
+                      }
+                    : undefined
+                }
+                creditBalance={header.creditBalance ?? 0}
+                loyaltyPoints={header.loyaltyPoints ?? 0}
               />
-            )}
-            {hasCreditBalance && (
-              <Stack alignItems="flex-end" spacing={0}>
-                <Typography variant="caption" color="text.secondary">
-                  Saldo a favor
-                </Typography>
-                <Typography variant="h6" fontWeight={700} lineHeight={1.2}>
-                  {formatCurrency(creditBalance)}
-                </Typography>
-              </Stack>
-            )}
-            <ClientDetailActions
-              showDeactivateAction={canDeactivateClient}
-              deactivateDisabled={!clientIsActive}
-              onDeactivateClick={() => setDeactivateModalOpen(true)}
-              onGenerateStatement={() => setStatementModalOpen(true)}
-              payrollActions={
-                canManagePayroll
-                  ? {
-                      isPayroll: header.isPayroll,
-                      onTogglePayroll: () => setPayrollModalOpen(true),
-                      onApplyLateFee: () => setLateFeeModalOpen(true),
-                      onRequestBuroReport: () => setBuroReportModalOpen(true),
-                    }
-                  : undefined
-              }
-            />
-          </Stack>
-        </Stack>
+            </Box>
+            <Box sx={{ gridArea: "actions" }}>
+              <ClientDetailActions
+                showDeactivateAction={canDeactivateClient}
+                deactivateDisabled={!clientIsActive}
+                onDeactivateClick={() => setDeactivateModalOpen(true)}
+                onGenerateStatement={() => setStatementModalOpen(true)}
+                payrollActions={
+                  canManagePayroll
+                    ? {
+                        isPayroll: header.isPayroll,
+                        onTogglePayroll: () => setPayrollModalOpen(true),
+                        onApplyLateFee: () => setLateFeeModalOpen(true),
+                        onRequestBuroReport: () => setBuroReportModalOpen(true),
+                      }
+                    : undefined
+                }
+              />
+            </Box>
+          </ClientHeaderGrid>
+        </ClientHeaderContainer>
         {canEnrollBiometrics ? (
           <BiometricsPendingBanner>
             <Stack direction="row" spacing={1.5} alignItems="center">

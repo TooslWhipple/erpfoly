@@ -201,6 +201,8 @@ export { DiscountRequestItemCard } from "./DiscountRequestItemCard";
 export type { DiscountRequestItemCardProps } from "./DiscountRequestItemCard";
 export { GlobalSnackbar } from "./GlobalSnackbar";
 export { BackendIndicator } from "./BackendIndicator";
+export { ClientFinancialSummary } from "./ClientFinancialSummary";
+export type { ClientFinancialSummaryProps } from "./ClientFinancialSummary";
 export { CreditLimitBar } from "./CreditLimitBar";
 export type { CreditLimitBarProps } from "./CreditLimitBar";
 export { DepartmentCard } from "./DepartmentCard";

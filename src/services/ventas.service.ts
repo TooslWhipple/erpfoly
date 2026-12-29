@@ -612,12 +612,14 @@ export async function getDeliveryAvailability(
   month: number,
   year: number,
   branchId?: number,
+  shippingZoneId?: number | null,
 ): Promise<DeliveryAvailabilityItem[]> {
   const params = new URLSearchParams({
     month: String(month),
     year: String(year),
   });
   if (branchId) params.append("branch_id", String(branchId));
+  if (shippingZoneId) params.append("shipping_zone_id", String(shippingZoneId));
   return unwrapOrThrow(
     await get<DeliveryAvailabilityItem[]>(
       `${BASE}/delivery-availability?${params.toString()}`,

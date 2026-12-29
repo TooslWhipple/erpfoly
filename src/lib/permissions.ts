@@ -63,6 +63,7 @@ export type PermissionModule =
   | "catalogos.mensajes"
   | "catalogos.metas"
   | "catalogos.costos_envio"
+  | "catalogos.calendario_reparto"
   | "catalogos.folypuntos"
   | "catalogos.tasa_mora"
   | "catalogos.tipos-transaccion"
@@ -450,6 +451,12 @@ export const CATALOG_SHIPPING_COSTS_READ = CATALOG_SHIPPING_COSTS_PERMISSIONS.re
 export const CATALOG_SHIPPING_COSTS_UPDATE = CATALOG_SHIPPING_COSTS_PERMISSIONS.update;
 export const CATALOG_SHIPPING_COSTS_DELETE = CATALOG_SHIPPING_COSTS_PERMISSIONS.delete;
 
+export const CATALOG_DELIVERY_CALENDAR_PERMISSIONS = createCrudPermissions("catalogos.calendario_reparto");
+export const CATALOG_DELIVERY_CALENDAR_CREATE = CATALOG_DELIVERY_CALENDAR_PERMISSIONS.create;
+export const CATALOG_DELIVERY_CALENDAR_READ = CATALOG_DELIVERY_CALENDAR_PERMISSIONS.read;
+export const CATALOG_DELIVERY_CALENDAR_UPDATE = CATALOG_DELIVERY_CALENDAR_PERMISSIONS.update;
+export const CATALOG_DELIVERY_CALENDAR_DELETE = CATALOG_DELIVERY_CALENDAR_PERMISSIONS.delete;
+
 export const CATALOG_POINTS_PERMISSIONS = createCrudPermissions("catalogos.folypuntos");
 export const CATALOG_POINTS_CREATE = CATALOG_POINTS_PERMISSIONS.create;
 export const CATALOG_POINTS_READ = CATALOG_POINTS_PERMISSIONS.read;
@@ -568,6 +575,7 @@ export const PERMISSIONS_BY_MODULE = {
     messages: Object.values(CATALOG_MESSAGES_PERMISSIONS),
     goals: Object.values(CATALOG_GOALS_PERMISSIONS),
     shippingCosts: Object.values(CATALOG_SHIPPING_COSTS_PERMISSIONS),
+    deliveryCalendar: Object.values(CATALOG_DELIVERY_CALENDAR_PERMISSIONS),
     points: Object.values(CATALOG_POINTS_PERMISSIONS),
   },
   deliveries: {

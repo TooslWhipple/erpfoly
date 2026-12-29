@@ -4512,6 +4512,12 @@ export function SaleBuilder({
           open={checkoutDeliveryDateModalOpen}
           onClose={() => setCheckoutDeliveryDateModalOpen(false)}
           branchId={currentBranchId ?? undefined}
+          shippingZoneId={
+            deliveryType === "delivery"
+              ? shippingQuote?.zoneId ??
+                (shippingQuoteLoading || !shippingQuote ? undefined : null)
+              : undefined
+          }
           value={checkoutDeliveryDate}
           onConfirm={(date) => {
             setCheckoutDeliveryDate(date);
@@ -5432,6 +5438,12 @@ export function SaleBuilder({
             open={checkoutDeliveryDateModalOpen}
             onClose={() => setCheckoutDeliveryDateModalOpen(false)}
             branchId={currentBranchId ?? undefined}
+            shippingZoneId={
+              deliveryType === "delivery"
+                ? shippingQuote?.zoneId ??
+                  (shippingQuoteLoading || !shippingQuote ? undefined : null)
+                : undefined
+            }
             value={checkoutDeliveryDate}
             onConfirm={(date) => {
               setCheckoutDeliveryDate(date);

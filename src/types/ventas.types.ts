@@ -314,6 +314,7 @@ export interface SaleDetail {
   discountAmount: number;
   shippingAmount?: number;
   shippingCoverage?: "IN_ZONE" | "OUT_OF_COVERAGE" | "UNCONFIGURED" | null;
+  shippingZoneId?: number | null;
   totalAmount: number;
   economicRevision?: number;
   creditDownPaymentAmount?: number | null;
@@ -372,6 +373,9 @@ export interface DeliveryAvailabilityItem {
   date: string;
   count: number;
   availability: DeliveryAvailability;
+  holiday?: boolean;
+  holidayName?: string;
+  unmappedZone?: boolean;
 }
 
 export interface SetDeliveryDatePayload {

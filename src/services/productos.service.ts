@@ -826,3 +826,18 @@ export async function getProductsByLineIds(params: {
 	});
 }
 
+export async function getProductsBySupplierIds(params: {
+	page: number;
+	limit: number;
+	search?: string;
+	supplierIds?: number[];
+	[key: string]: unknown;
+}): Promise<ApiResult<PaginatedRowsResponse<ProductListItem> & { scopeTotal: number }>> {
+	const supplierIds = Array.isArray(params.supplierIds) ? params.supplierIds : [];
+	return post(`${PRODUCTS_BASE}/by-suppliers`, {
+		supplierIds,
+		page: params.page,
+		limit: params.limit,
+		search: params.search,
+	});
+}

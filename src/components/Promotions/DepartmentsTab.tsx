@@ -1,43 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
 
-import {
-  Table,
-  TableBody,
-  TableRow,
-  Checkbox,
-  InputAdornment,
-  Typography,
-  Stack,
-  TableContainer,
-  CircularProgress,
-  Box,
-} from "@mui/material";
-import { alpha } from "@mui/material/styles";
-import { Search as SearchIcon } from "@mui/icons-material";
-import { FormTextField } from "@/components";
+import { Typography, Stack } from "@mui/material";
 import { MultiSelectChips } from "@/components/MultiSelectChips";
-import { StyledTablePagination } from "@/components/TableCrud/styles";
 import { FormCard } from "@/styles/catalogos/productos.styles";
-import {
-  StyledTableHead,
-  StyledTableCell,
-  StyledTableRow,
-  ArticleTableCell,
-  StatusChip,
-  SearchContainer,
-} from "@/styles/catalogos/promociones.styles";
 import type { PromotionFormState } from "@/types/promociones.types";
 import { EMPTY_PRODUCT_SELECTION } from "@/types/promociones.types";
 import type { DepartmentCatalogItem } from "@/services/departments.service";
 import { getDepartmentLines } from "@/services/departments.service";
 import { getProductsByLineIds } from "@/services/productos.service";
-import { usePaginatedList } from "@/hooks/usePaginatedList";
-import { useDebouncedInput } from "@/hooks/useDebouncedValue";
+import {
+  PromotionProductsTable,
+  type PromotionProductsTableLabels,
+} from "./PromotionProductsTable";
 
-const SEARCH_DEBOUNCE_MS = 300;
-const DEFAULT_ROWS_PER_PAGE = 50;
-const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
+const TABLE_LABELS: PromotionProductsTableLabels = {
+  allSelected: (total) => `Todos los ${total} productos de las líneas actuales`,
+  selectAllHint: "Seleccionar todos aplica a las líneas actuales, no solo a esta página",
+  noScope: "Selecciona líneas para ver productos",
+  empty: "Sin productos para las líneas seleccionadas",
+};
 
 interface DepartmentsTabProps {
   formState: PromotionFormState;
@@ -47,27 +29,11 @@ interface DepartmentsTabProps {
   departmentsCatalogError: string | null;
 }
 
-function isProductSelected(
-  selection: PromotionFormState["productSelection"],
-  productId: number,
-): boolean {
-  if (selection.selectAll) {
-    return !selection.excludedIds.includes(productId);
-  }
-  return selection.includedIds.includes(productId);
-}
-
 export function DepartmentsTab({
   formState,
   onFieldChange,
   departmentCatalog,
-}: DepartmentsTabProps) {
-  const [searchInput, setSearchInput, debouncedSearch] = useDebouncedInput(
-    "",
-    SEARCH_DEBOUNCE_MS,
-  );
-
-  const departmentItems = useMemo(() => {
+}: DepartmentsTabProps) {  const departmentItems = useMemo(() => {
     const rows = Array.isArray(departmentCatalog) ? departmentCatalog : [];
     return rows.map((dept) => ({
       id: dept.id,
@@ -126,34 +92,6 @@ export function DepartmentsTab({
     [lineIds],
   );
 
-  const {
-    data: products,
-    total: totalRows,
-    scopeTotal,
-    page,
-    rowsPerPage,
-    setPage,
-    setRowsPerPage,
-    setSearch,
-    isLoading: productsLoading,
-    isFetching: productsFetching,
-  } = usePaginatedList({
-    queryKey: ["products-by-lines-promotion"],
-    queryFn: getProductsByLineIds,
-    initialPage: 0,
-    initialRowsPerPage: DEFAULT_ROWS_PER_PAGE,
-    extraParams,
-    enabled: lineIds.length > 0,
-  });
-
-  useEffect(() => {
-    setSearch(debouncedSearch);
-  }, [debouncedSearch, setSearch]);
-
-  useEffect(() => {
-    setPage(0);
-  }, [extraParams, setPage]);
-
   useEffect(() => {
     if (lineIds.length > 0) return;
     const selection = formState.productSelection;
@@ -192,57 +130,6 @@ export function DepartmentsTab({
     }
   };
 
-  const selection = formState.productSelection;
-
-  const handleProductToggle = (productId: number) => {
-    if (selection.selectAll) {
-      const excluded = new Set(selection.excludedIds);
-      if (excluded.has(productId)) {
-        excluded.delete(productId);
-      } else {
-        excluded.add(productId);
-      }
-      onFieldChange("productSelection", {
-        ...selection,
-        excludedIds: [...excluded],
-      });
-      return;
-    }
-
-    const included = new Set(selection.includedIds);
-    if (included.has(productId)) {
-      included.delete(productId);
-    } else {
-      included.add(productId);
-    }
-    onFieldChange("productSelection", {
-      ...selection,
-      includedIds: [...included],
-    });
-  };
-
-  const handleSelectAllProducts = () => {
-    const allSelected = selection.selectAll && selection.excludedIds.length === 0;
-    onFieldChange(
-      "productSelection",
-      allSelected
-        ? EMPTY_PRODUCT_SELECTION
-        : { selectAll: true, excludedIds: [], includedIds: [] },
-    );
-  };
-
-  const isAllSelected =
-    lineIds.length > 0 && selection.selectAll && selection.excludedIds.length === 0;
-  const isIndeterminate =
-    (selection.selectAll && selection.excludedIds.length > 0) ||
-    (!selection.selectAll && selection.includedIds.length > 0);
-
-  const chipStatus = (status: string): "Activo" | "Draft" =>
-    status === "ACTIVE" ? "Activo" : "Draft";
-
-  const showInitialLoading =
-    (linesLoading || productsLoading) && lineIds.length > 0 && products.length === 0;
-
   return (
     <>
       <FormCard>
@@ -270,146 +157,16 @@ export function DepartmentsTab({
           </Stack>
         )}
       </FormCard>
-
-      <FormCard>
-        <Stack direction="row" justifyContent="space-between" width="100%" alignItems="center">
-          <Stack spacing={0.25}>
-            <Typography variant="subtitle1">Productos</Typography>
-            {lineIds.length > 0 && (
-              <Typography variant="caption" color="text.secondary">
-                {isAllSelected
-                  ? `Todos los ${scopeTotal} productos de las líneas actuales`
-                  : "Seleccionar todos aplica a las líneas actuales, no solo a esta página"}
-              </Typography>
-            )}
-          </Stack>
-          <SearchContainer>
-            <FormTextField
-              placeholder="Buscar"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              sx={{ width: 300 }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon sx={{ color: "text.secondary", fontSize: 20 }} />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </SearchContainer>
-        </Stack>
-
-        {showInitialLoading ? (
-          <Box sx={{ display: "flex", justifyContent: "center", pt: 4 }}>
-            <CircularProgress size={28} />
-          </Box>
-        ) : (
-          <>
-            <Box sx={{ position: "relative" }}>
-              {productsFetching && products.length > 0 && (
-                <Box
-                  sx={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    alignItems: "flex-start",
-                    justifyContent: "center",
-                    pt: 3,
-                    bgcolor: (theme) => alpha(theme.palette.background.paper, 0.6),
-                    zIndex: 1,
-                  }}
-                >
-                  <CircularProgress size={28} />
-                </Box>
-              )}
-            <TableContainer>
-              <Table>
-                <StyledTableHead>
-                  <TableRow>
-                    <StyledTableCell padding="checkbox" width={48}>
-                      <Checkbox
-                        checked={isAllSelected}
-                        indeterminate={!isAllSelected && isIndeterminate}
-                        onChange={handleSelectAllProducts}
-                        disabled={lineIds.length === 0}
-                      />
-                    </StyledTableCell>
-                    <StyledTableCell>Código</StyledTableCell>
-                    <StyledTableCell>Estatus</StyledTableCell>
-                    <StyledTableCell>Nombre</StyledTableCell>
-                    <StyledTableCell>Departamento</StyledTableCell>
-                    <StyledTableCell>Línea</StyledTableCell>
-                    <StyledTableCell>Proveedor</StyledTableCell>
-                  </TableRow>
-                </StyledTableHead>
-                <TableBody>
-                  {products.length === 0 ? (
-                    <TableRow>
-                      <ArticleTableCell
-                        colSpan={7}
-                        align="center"
-                        sx={{ py: 4, color: "text.secondary" }}
-                      >
-                        {lineIds.length === 0
-                          ? "Selecciona líneas para ver productos"
-                          : searchInput
-                            ? "No se encontraron productos"
-                            : "Sin productos para las líneas seleccionadas"}
-                      </ArticleTableCell>
-                    </TableRow>
-                  ) : (
-                    products.map((product) => {
-                      const isSelected = isProductSelected(selection, product.id);
-                      const statusChip = chipStatus(product.status);
-                      return (
-                        <StyledTableRow key={product.id}>
-                          <ArticleTableCell padding="checkbox">
-                            <Checkbox
-                              checked={isSelected}
-                              onChange={() => handleProductToggle(product.id)}
-                            />
-                          </ArticleTableCell>
-                          <ArticleTableCell>{product.code}</ArticleTableCell>
-                          <ArticleTableCell>
-                            <StatusChip
-                              label={statusChip}
-                              status={statusChip}
-                              size="small"
-                            />
-                          </ArticleTableCell>
-                          <ArticleTableCell>{product.name}</ArticleTableCell>
-                          <ArticleTableCell>{product.department}</ArticleTableCell>
-                          <ArticleTableCell>{product.line}</ArticleTableCell>
-                          <ArticleTableCell>{product.supplier ?? "—"}</ArticleTableCell>
-                        </StyledTableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-            </Box>
-            {lineIds.length > 0 && totalRows > 0 && (
-              <StyledTablePagination
-                slots={{ root: "div" }}
-                rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
-                count={totalRows}
-                rowsPerPage={rowsPerPage}
-                page={page}
-                onPageChange={(_, newPage) => setPage(newPage)}
-                onRowsPerPageChange={(event) =>
-                  setRowsPerPage(Number.parseInt(event.target.value, 10))
-                }
-                labelRowsPerPage="Filas por página:"
-                labelDisplayedRows={({ from, to, count }) =>
-                  `${from}-${to} de ${count !== -1 ? count : `más de ${to}`}`
-                }
-              />
-            )}
-          </>
-        )}
-      </FormCard>
+      <PromotionProductsTable
+        selection={formState.productSelection}
+        onSelectionChange={(selection) => onFieldChange("productSelection", selection)}
+        queryKey={["products-by-lines-promotion"]}
+        queryFn={getProductsByLineIds}
+        extraParams={extraParams}
+        hasScope={lineIds.length > 0}
+        scopeLoading={linesLoading}
+        labels={TABLE_LABELS}
+      />
     </>
   );
 }

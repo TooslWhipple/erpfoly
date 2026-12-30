@@ -4,8 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, CircularProgress, Stack } from "@mui/material";
 import { Breadcrumbs, Title, TabFilters } from "@/components";
 import type { BreadcrumbItem } from "@/components/Breadcrumbs";
-import type { PromotionFormState, FormErrors } from "@/types/promociones.types";
-import { EMPTY_PRODUCT_SELECTION, EMPTY_SUPPLIER_SELECTION } from "@/types/promociones.types";
+import type { PromotionFormState, FormErrors, PromotionScopeMode } from "@/types/promociones.types";
+import { EMPTY_SUPPLIER_SELECTION } from "@/types/promociones.types";
 import {
   getPromotionFormConfiguration,
   getPromotionById,
@@ -18,7 +18,14 @@ import {
 import { ConfigurationTab } from "@/components/Promotions/ConfigurationTab";
 import { DepartmentsTab } from "@/components/Promotions/DepartmentsTab";
 import { BranchesTab } from "@/components/Promotions/BranchesTab";
-import { SuppliersTab } from "@/components/Promotions/SuppliersTab";
+import { SuppliersScopeTab } from "@/components/Promotions/SuppliersScopeTab";
+import {
+  buildPromotionScopePayload,
+  emptyPromotionScope,
+  hasPromotionScopeSelection,
+  promotionScopeFromDetail,
+  validatePromotionScope,
+} from "@/lib/promotionScope";
 import { usePromotionDepartmentsCatalog } from "@/hooks/usePromotionDepartmentsCatalog";
 import { usePromotionBranchesCatalog } from "@/hooks/usePromotionBranchesCatalog";
 import { getApiErrorMessage, unwrapOrThrow } from "@/lib/axios";
@@ -49,10 +56,7 @@ function emptyForm(): PromotionFormState {
     startDate: "",
     endDate: null,
     hasEndDate: true,
-    selectedDepartmentIds: [],
-    selectedLineIds: [],
-    selectedProductIds: [],
-    productSelection: EMPTY_PRODUCT_SELECTION,
+    ...emptyPromotionScope(),
     selectedBranchIds: [],
     suppliers: [],
     supplierSelection: EMPTY_SUPPLIER_SELECTION,
@@ -72,14 +76,6 @@ function mapDetailToForm(
   detail: PromotionDetail,
   configuration: PromotionFormConfiguration,
 ): PromotionFormState {
-  const snapshots = detail.products ?? [];
-  const deptIds = detail.department_ids?.length
-    ? [...detail.department_ids]
-    : [...new Set(snapshots.map((p) => p.department_id))];
-  const lineIds = detail.line_ids?.length
-    ? [...detail.line_ids]
-    : [...new Set(snapshots.map((p) => p.line_id))];
-  const selection = detail.product_selection;
   return {
     name: detail.name,
     percentage: String(detail.discount_rate),
@@ -94,30 +90,10 @@ function mapDetailToForm(
     startDate: toDateOnlyString(detail.start_date),
     endDate: detail.end_date ? toDateOnlyString(detail.end_date) : null,
     hasEndDate: Boolean(detail.end_date),
-    selectedDepartmentIds: deptIds,
-    selectedLineIds: lineIds,
-    selectedProductIds: selection?.select_all
-      ? []
-      : [...(selection?.included_product_ids ?? detail.product_ids)],
-    productSelection: {
-      selectAll: Boolean(selection?.select_all),
-      excludedIds: [...(selection?.excluded_product_ids ?? [])],
-      includedIds: selection?.select_all
-        ? []
-        : [...(selection?.included_product_ids ?? detail.product_ids)],
-    },
+    ...promotionScopeFromDetail(detail),
     selectedBranchIds: [...detail.branch_ids],
-    supplierSelection: {
-      selectAll: Boolean(detail.supplier_selection?.select_all),
-      excludedIds: [...(detail.supplier_selection?.excluded_supplier_ids ?? [])],
-    },
-    suppliers: detail.supplier_selection?.select_all
-      ? []
-      : detail.supplier_ids.map((sid, i) => ({
-          id: i + 1,
-          supplierId: sid,
-          supplierName: `Proveedor ${sid}`,
-        })),
+    suppliers: [],
+    supplierSelection: EMPTY_SUPPLIER_SELECTION,
   };
 }
 export default function PromotionFormPage() {
@@ -269,16 +245,9 @@ export default function PromotionFormPage() {
           "Los porcentajes por nivel deben estar entre 0 y 100";
       }
     }
-    const hasProducts =
-      formState.productSelection.selectAll ||
-      formState.productSelection.includedIds.length > 0;
-    const hasBranches = formState.selectedBranchIds.length > 0;
-    const hasSuppliers =
-      formState.supplierSelection.selectAll ||
-      (formState.suppliers?.length ?? 0) > 0;
-    if (!hasProducts && !hasBranches && !hasSuppliers) {
-      newErrors.scopeSelection =
-        "Debes elegir al menos una opción: productos (tab Departamentos), sucursales o proveedores.";
+    const scopeError = validatePromotionScope(formState);
+    if (scopeError) {
+      newErrors.scopeSelection = scopeError;
     }
     return {
       ok: Object.keys(newErrors).length === 0,
@@ -313,30 +282,7 @@ export default function PromotionFormPage() {
               }),
             )
           : [],
-      productSelection:
-        formState.selectedLineIds.length > 0 &&
-        (formState.productSelection.selectAll ||
-          formState.productSelection.includedIds.length > 0)
-          ? {
-              selectAll: formState.productSelection.selectAll,
-              lineIds: formState.selectedLineIds,
-              excludedProductIds: formState.productSelection.excludedIds,
-              includedProductIds: formState.productSelection.includedIds,
-            }
-          : undefined,
-      productIds: formState.productSelection.selectAll
-        ? []
-        : formState.productSelection.includedIds,
-      branchIds: formState.selectedBranchIds,
-      supplierIds: formState.supplierSelection.selectAll
-        ? []
-        : formState.suppliers.map((s) => s.supplierId),
-      supplierSelection: formState.supplierSelection.selectAll
-        ? {
-            selectAll: true,
-            excludedSupplierIds: formState.supplierSelection.excludedIds,
-          }
-        : undefined,
+      ...buildPromotionScopePayload(formState),
     };
   };
   const handleSave = async () => {
@@ -357,7 +303,7 @@ export default function PromotionFormPage() {
       if (hasConfigurationError) {
         setActiveTab("configuration");
       } else if (nextErrors.scopeSelection) {
-        setActiveTab("departments");
+        setActiveTab(scopeTab.value);
       }
       return;
     }
@@ -392,16 +338,17 @@ export default function PromotionFormPage() {
   };
   const handleFieldChange = useCallback(
     (field: keyof PromotionFormState, value: unknown) => {
+      const changesScope =
+        field === "productSelection" ||
+        field === "selectedSupplierIds" ||
+        field === "selectedDepartmentIds" ||
+        field === "selectedLineIds";
       setFormState((prev) => ({
         ...prev,
         [field]: value,
+        ...(changesScope && { preserveLegacyScope: false }),
       }));
-      if (
-        field === "productSelection" ||
-        field === "selectedBranchIds" ||
-        field === "suppliers" ||
-        field === "supplierSelection"
-      ) {
+      if (changesScope || field === "selectedBranchIds") {
         setErrors((prev) => {
           if (!prev.scopeSelection) return prev;
           const next = {
@@ -423,6 +370,21 @@ export default function PromotionFormPage() {
       return next;
     });
   };
+  const handleScopeModeChange = (mode: PromotionScopeMode) => {
+    if (mode === (formState.productScopeMode ?? "department")) return;
+    if (
+      hasPromotionScopeSelection(formState) &&
+      !window.confirm("Al cambiar el modo se descartará la selección de productos actual. ¿Continuar?")
+    ) {
+      return;
+    }
+    setFormState((prev) => ({ ...prev, ...emptyPromotionScope(mode) }));
+    handleErrorClear("scopeSelection");
+  };
+  const scopeTab =
+    formState.productScopeMode === "supplier"
+      ? { value: "suppliers", label: "Proveedores" }
+      : { value: "departments", label: "Departamentos" };
   const breadcrumbItems: BreadcrumbItem[] = [
     {
       label: "Promociones",
@@ -437,17 +399,10 @@ export default function PromotionFormPage() {
       value: "configuration",
       label: "Configuración",
     },
-    {
-      value: "departments",
-      label: "Departamentos",
-    },
+    scopeTab,
     {
       value: "branches",
       label: "Sucursales",
-    },
-    {
-      value: "suppliers",
-      label: "Proveedores",
     },
   ];
   if (loading) {
@@ -516,7 +471,16 @@ export default function PromotionFormPage() {
           }
           onFieldChange={handleFieldChange}
           onErrorClear={handleErrorClear}
+          onScopeModeChange={handleScopeModeChange}
         />
+      )}
+
+      {formState.preserveLegacyScope && activeTab === scopeTab.value && (
+        <Alert severity="info">
+          {formState.productScopeMode === "supplier"
+            ? "Esta promoción aplica a todos los productos de estos proveedores. Si modificas la selección, se guardarán solo los productos marcados."
+            : "Esta promoción aplica a todos los proveedores configurados anteriormente. Si seleccionas departamentos, se reemplazará ese alcance."}
+        </Alert>
       )}
 
       {activeTab === "departments" && (
@@ -544,13 +508,12 @@ export default function PromotionFormPage() {
         />
       )}
 
-      <Box sx={{ display: activeTab === "suppliers" ? "block" : "none" }}>
-        <SuppliersTab
+      {activeTab === "suppliers" && (
+        <SuppliersScopeTab
           formState={formState}
           onFieldChange={handleFieldChange}
-          isActive
         />
-      </Box>
+      )}
     </Stack>
   );
 }

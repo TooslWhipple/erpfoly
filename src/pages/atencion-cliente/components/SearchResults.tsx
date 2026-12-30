@@ -25,6 +25,7 @@ function formatCurrency(value: number): string {
 }
 
 function salePaymentLabel(type: SalePaymentType): string {
+  if (type === "MSI") return "Tarjeta a MSI";
   return paymentTypeLabel(
     type === "CREDIT" ? "credito" : type === "LAYAWAY" ? "apartado" : "contado",
   );

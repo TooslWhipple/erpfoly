@@ -8,7 +8,7 @@ import type { Dayjs } from "dayjs";
 import dayjs from "@/lib/dayjs";
 import { useQuery } from "@tanstack/react-query";
 import { getDeliveryAvailability } from "@/services/ventas.service";
-import type { DeliveryAvailability } from "@/types/ventas.types";
+import type { DeliveryAvailability, DeliveryAvailabilityItem } from "@/types/ventas.types";
 import { SideModal } from "@/components/SideModal/SideModal";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 
@@ -17,6 +17,11 @@ export interface DeliveryDatePickerProps {
   onClose: () => void;
   /** Sucursal usada para consultar disponibilidad de entrega. */
   branchId?: number;
+  /**
+   * Zona de envío del cliente. En domicilio activa el cupo del Calendario de
+   * reparto; omitir en recolección en sucursal.
+   */
+  shippingZoneId?: number | null;
   /** Fecha ya persistida (YYYY-MM-DD), si existe; se usa como selección inicial. */
   value: string | null;
   onConfirm: (date: string) => void;
@@ -31,6 +36,7 @@ export function DeliveryDatePicker({
   open,
   onClose,
   branchId,
+  shippingZoneId,
   value,
   onConfirm,
   onRemove,
@@ -63,14 +69,17 @@ export function DeliveryDatePicker({
       calendarMonth.month() + 1,
       calendarMonth.year(),
       branchId,
+      shippingZoneId ?? null,
     ],
     queryFn: async () => {
       return getDeliveryAvailability(
         calendarMonth.month() + 1,
         calendarMonth.year(),
-        branchId
+        branchId,
+        shippingZoneId,
       );
     },
+    enabled: open && shippingZoneId !== null,
     staleTime: 60 * 1000,
   });
 
@@ -89,6 +98,34 @@ export function DeliveryDatePicker({
     }
     return map;
   }, [availabilityData]);
+
+  const holidayMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (availabilityData) {
+      for (const item of availabilityData) {
+        if (item.holiday) {
+          map[item.date] = item.holidayName ?? "Día festivo";
+        }
+      }
+    }
+    return map;
+  }, [availabilityData]);
+
+  const unmappedZone =
+    shippingZoneId === null ||
+    Boolean(
+      shippingZoneId &&
+        availabilityData?.length &&
+        availabilityData.every((item: DeliveryAvailabilityItem) => item.unmappedZone),
+    );
+
+  useEffect(() => {
+    if (open && unmappedZone && !availabilityLoading) {
+      snackbar.showError(
+        "La zona de envío no tiene cupo configurado en Calendario de reparto",
+      );
+    }
+  }, [open, unmappedZone, availabilityLoading, snackbar]);
 
   // Si el modal abre en "hoy" y el cutoff ya cerró (availability none),
   // saltar a mañana para no confirmar un día que el API va a rechazar.
@@ -140,14 +177,21 @@ export function DeliveryDatePicker({
               <Skeleton variant="rectangular" width="100%" height="100%" />
             </Box>
           )}
+          {unmappedZone && (
+            <Typography variant="body2" color="error" sx={{ mb: 1 }}>
+              La zona de envío no tiene cupo configurado en Calendario de reparto.
+            </Typography>
+          )}
           <DateCalendar
             value={modalDate}
             onChange={handleDateChange}
             onMonthChange={handleMonthChange}
-            shouldDisableDate={(day) => isDeliveryDayClosed(day, availabilityMap)}
+            shouldDisableDate={(day) =>
+              unmappedZone || isDeliveryDayClosed(day, availabilityMap)
+            }
             slots={{ day: CalendarDay }}
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            slotProps={{ day: { availabilityMap } as any }}
+            slotProps={{ day: { availabilityMap, holidayMap, unmappedZone } as any }}
             fixedWeekNumber={6}
             showDaysOutsideCurrentMonth
             sx={{
@@ -302,7 +346,9 @@ export function DeliveryDatePicker({
                         const colors = getSelectionBoxColors(modalAvailability);
                         return (
                           <Typography variant="caption" sx={{ color: colors.labelColor, fontWeight: 500 }}>
-                            {getAvailabilityLabel(modalAvailability)}
+                            {holidayMap[modalDate.format("YYYY-MM-DD")]
+                              ? holidayMap[modalDate.format("YYYY-MM-DD")]
+                              : getAvailabilityLabel(modalAvailability)}
                           </Typography>
                         );
                       })()
@@ -327,6 +373,7 @@ export function DeliveryDatePicker({
                   disabled={
                     confirmLoading ||
                     availabilityLoading ||
+                    unmappedZone ||
                     (modalDate != null &&
                       isDeliveryDayClosed(modalDate, availabilityMap))
                   }
@@ -369,10 +416,7 @@ function isDeliveryDayClosed(
   availabilityMap: Record<string, DeliveryAvailability>,
 ): boolean {
   if (day.startOf("day").isBefore(dayjs().startOf("day"))) return true;
-  return (
-    day.isSame(dayjs(), "day") &&
-    availabilityMap[day.format("YYYY-MM-DD")] === "none"
-  );
+  return availabilityMap[day.format("YYYY-MM-DD")] === "none";
 }
 
 function getAvailabilityColor(availability: DeliveryAvailability | undefined): string {
@@ -416,8 +460,13 @@ function getSelectionBoxColors(availability: DeliveryAvailability | undefined) {
   }
 }
 
-function CalendarDay(props: PickersDayProps<Dayjs> & { availabilityMap?: Record<string, DeliveryAvailability> }) {
-  const { day, outsideCurrentMonth, availabilityMap, selected, today, ...other } = props;
+function CalendarDay(props: PickersDayProps<Dayjs> & {
+  availabilityMap?: Record<string, DeliveryAvailability>;
+  holidayMap?: Record<string, string>;
+  unmappedZone?: boolean;
+}) {
+  const { day, outsideCurrentMonth, availabilityMap, holidayMap, unmappedZone, selected, today, ...other } = props;
+  const holidayName = holidayMap?.[day.format("YYYY-MM-DD")];
 
   const dateStr = day.format("YYYY-MM-DD");
   const availability = availabilityMap?.[dateStr];
@@ -436,14 +485,16 @@ function CalendarDay(props: PickersDayProps<Dayjs> & { availabilityMap?: Record<
     : null;
 
   return (
-    <Box sx={{ position: "relative" }}>
+    <Box sx={{ position: "relative" }} title={holidayName}>
       <PickersDay
         {...other}
         day={day}
         outsideCurrentMonth={outsideCurrentMonth}
         selected={selected}
         today={today}
-        disabled={isDeliveryDayClosed(day, availabilityMap ?? {})}
+        disabled={
+          Boolean(unmappedZone) || isDeliveryDayClosed(day, availabilityMap ?? {})
+        }
         sx={{
           // Días deshabilitados (pasados o hoy con cutoff cerrado)
           "&.Mui-disabled": {

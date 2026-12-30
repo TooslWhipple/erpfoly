@@ -1625,6 +1625,9 @@ export default function VentaDetalle() {
         open={deliveryModalOpen}
         onClose={() => setDeliveryModalOpen(false)}
         branchId={sale?.branchId ?? undefined}
+        shippingZoneId={
+          sale?.deliveryType === "ADDRESS" ? sale?.shippingZoneId ?? null : undefined
+        }
         value={sale?.deliveryDate ?? null}
         onConfirm={(date) => {
           if (sale?.deliveryType === "BRANCH") {

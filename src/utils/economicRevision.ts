@@ -80,7 +80,7 @@ export function throwIfSaleError(error: { message: string } | null): void {
 /** Amounts the POS must send after the cashier accepts a catalog/promo revision. */
 export function chargeFromAcceptedRevision(
   preview: EconomicRevisionPreview,
-  paymentType: "CREDIT" | "CASH" | "LAYAWAY",
+  paymentType: "CREDIT" | "CASH" | "LAYAWAY" | "MSI",
 ): { total: number; tenderDue: number } {
   const total = preview.currentTotalAmount;
   if (paymentType === "CREDIT") {

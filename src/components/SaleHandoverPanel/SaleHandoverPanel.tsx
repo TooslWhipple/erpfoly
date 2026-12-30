@@ -129,7 +129,7 @@ export function SaleHandoverPanel({
 
   return (
     <Stack spacing={1.5} sx={{ mb: 3 }}>
-      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+      <Stack direction="row" spacing={1} alignItems="center">
         <Typography variant="body2" color="text.secondary">
           Estado de la entrega
         </Typography>
@@ -138,24 +138,28 @@ export function SaleHandoverPanel({
           variant={HANDOVER_STATUS_VARIANTS[handoverStatus]}
           size="small"
         />
-        <Box sx={{ flexGrow: 1 }} />
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<MessageCircle size={14} aria-hidden />}
-          disabled={whatsappBusy}
-          onClick={() => void resendTicketWhatsApp()}
-        >
-          Reenviar por WhatsApp
-        </Button>
+      </Stack>
+
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         <Button
           size="small"
           variant="outlined"
           startIcon={<Printer size={14} aria-hidden />}
           disabled={ticketBusy}
           onClick={() => void reprintTicket()}
+          sx={{ flex: "1 1 160px" }}
         >
           Reimprimir ticket
+        </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<MessageCircle size={14} aria-hidden />}
+          disabled={whatsappBusy}
+          onClick={() => void resendTicketWhatsApp()}
+          sx={{ flex: "1 1 160px" }}
+        >
+          Reenviar por WhatsApp
         </Button>
       </Stack>
 
@@ -175,6 +179,7 @@ export function SaleHandoverPanel({
               }
               showErrors={showErrors}
               disabled={saveReceiver.isPending}
+              hideLabel
             />
             <Stack direction="row" spacing={1}>
               <Button
@@ -195,7 +200,12 @@ export function SaleHandoverPanel({
             </Stack>
           </>
         ) : (
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            justifyContent="space-between"
+          >
             <Typography variant="body2" fontWeight={600}>
               {receiverLabel}
             </Typography>

@@ -153,6 +153,7 @@ const BACKEND_MODULE_TO_FRONTEND_MODULE: Record<string, string> = {
 	"catalogos-mensajes": "catalogos.mensajes",
 	"catalogos-metas": "catalogos.metas",
 	"catalogos-costos-envio": "catalogos.costos_envio",
+	"catalogos-calendario-reparto": "catalogos.calendario_reparto",
 	"catalogos-folypuntos": "catalogos.folypuntos",
 	"catalogos-tasa-mora": "catalogos.tasa_mora",
 	"catalogos-tipos-transaccion": "catalogos.tipos-transaccion",

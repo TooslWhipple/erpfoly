@@ -36,11 +36,13 @@ const PAYMENT_TYPE_LABELS: Record<SalePaymentType, string> = {
   CREDIT: "Crédito",
   CASH: "Contado",
   LAYAWAY: "Apartado",
+  MSI: "Tarjeta a MSI",
 };
 const PAYMENT_TYPE_CHIP_VARIANTS: Record<SalePaymentType, StatusChipVariant> = {
   CREDIT: "warning",
   CASH: "success",
   LAYAWAY: "infoAlt",
+  MSI: "info",
 };
 
 const FOLLOW_UP_LABELS: Record<QuotationFollowUpStatus, string> = {
@@ -60,6 +62,8 @@ const PAYMENT_TYPE_OPTIONS = [
   { value: FILTER_ALL, label: "Todos" },
   { value: "CASH", label: "Contado" },
   { value: "CREDIT", label: "Crédito" },
+  { value: "LAYAWAY", label: "Apartado" },
+  { value: "MSI", label: "Tarjeta a MSI" },
 ];
 
 const FOLLOW_UP_OPTIONS = [

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Alert,
   Button,
   CircularProgress,
   Dialog,
@@ -12,7 +13,7 @@ import {
   FileText,
   X as CloseIcon,
 } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   DialogContent,
   ModalHeader,
@@ -24,7 +25,7 @@ import {
   getClientAccountStatementPdf,
   sendClientAccountStatementWhatsapp,
 } from "@/services/clients.service";
-import { getApiErrorMessage, unwrapOrThrow } from "@/lib/axios";
+import { getApiErrorMessage, unwrapOrThrow, type ApiError } from "@/lib/axios";
 import { downloadBlob, printPdfBlob } from "@/lib/printing/print-pdf";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 
@@ -48,7 +49,17 @@ export function AccountStatementModal({
 }: AccountStatementModalProps) {
   const showSuccess = useSnackbarStore((state) => state.showSuccess);
   const showError = useSnackbarStore((state) => state.showError);
+  const queryClient = useQueryClient();
   const [pdfAction, setPdfAction] = useState<PdfAction>(null);
+  // FOLY-301: el mensaje le llega al cliente, así que se confirma antes.
+  const [confirmingWhatsapp, setConfirmingWhatsapp] = useState(false);
+  const [whatsappWarning, setWhatsappWarning] = useState<string | null>(null);
+
+  const resetAndClose = () => {
+    setConfirmingWhatsapp(false);
+    setWhatsappWarning(null);
+    onClose();
+  };
 
   const whatsappMutation = useMutation({
     mutationFn: async () => {
@@ -57,14 +68,25 @@ export function AccountStatementModal({
     },
     onSuccess: (data) => {
       showSuccess(`Estado de cuenta enviado a ${data.sentTo}`);
-      onClose();
+      resetAndClose();
     },
     onError: (error) => {
+      setConfirmingWhatsapp(false);
+      const code = (error as { apiError?: ApiError }).apiError?.errorCode;
+      if (code === "INVALID_CLIENT_PHONE") {
+        setWhatsappWarning(getApiErrorMessage(error));
+        return;
+      }
       showError(
         getApiErrorMessage(error) ||
         "No se pudo enviar por WhatsApp. Usa la impresión o descarga manual.",
       );
     },
+    // El intento queda en Actividad, haya salido bien o no.
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["clients", "collection-activities", clientId],
+      }),
   });
 
   const busy = pdfAction != null || whatsappMutation.isPending;
@@ -80,7 +102,7 @@ export function AccountStatementModal({
         downloadBlob(blob, buildFilename(clientId));
         showSuccess("Estado de cuenta descargado.");
       }
-      onClose();
+      resetAndClose();
     } catch (error) {
       showError(
         getApiErrorMessage(error) ||
@@ -93,7 +115,7 @@ export function AccountStatementModal({
 
   const handleClose = () => {
     if (busy) return;
-    onClose();
+    resetAndClose();
   };
 
   return (
@@ -115,7 +137,11 @@ export function AccountStatementModal({
             </Stack>
             <Stack flex={1}>
               <ModalTitle>Estado de cuenta</ModalTitle>
-              <ModalDescription>¿Qué deseas hacer con el estado de cuenta?</ModalDescription>
+              <ModalDescription>
+                {confirmingWhatsapp
+                  ? "Se enviará el PDF actualizado al WhatsApp registrado del cliente. ¿Deseas continuar?"
+                  : "¿Qué deseas hacer con el estado de cuenta?"}
+              </ModalDescription>
             </Stack>
           </Stack>
           <CloseButton
@@ -125,44 +151,66 @@ export function AccountStatementModal({
           </CloseButton>
         </ModalHeader>
 
-        <Stack spacing={2} sx={{ mt: 2 }}>
-          <Button
-            variant="option"
-            color="inherit"
-            startIcon={
-              (pdfAction === "print") ? <CircularProgress size={16} color="inherit" /> : <Printer size={18} />
-            }
-            disabled={busy}
-            onClick={() => {
-              void handlePdfAction("print");
-            }}>
-            Imprimir
-          </Button>
-          <Button
-            variant="option"
-            color="inherit"
-            startIcon={
-              (pdfAction === "download") ? <CircularProgress size={16} color="inherit" /> : <Download size={18} />
-            }
-            disabled={busy}
-            onClick={() => {
-              void handlePdfAction("download");
-            }}>
-            Descargar PDF
-          </Button>
-          <Button
-            variant="contained"
-            color="primary"
-            startIcon={
-              (whatsappMutation.isPending) ? <CircularProgress size={16} color="inherit" /> : <MessageCircle size={18} />
-            }
-            disabled={busy}
-            onClick={() => {
-              whatsappMutation.mutate();
-            }}>
-            Enviar por WhatsApp
-          </Button>
-        </Stack>
+        {confirmingWhatsapp ? (
+          <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ mt: 2 }}>
+            <Button
+              variant="outlined"
+              disabled={busy}
+              onClick={() => setConfirmingWhatsapp(false)}>
+              Regresar
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={
+                whatsappMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <MessageCircle size={18} />
+              }
+              disabled={busy}
+              onClick={() => whatsappMutation.mutate()}>
+              Confirmar envío
+            </Button>
+          </Stack>
+        ) : (
+          <Stack spacing={2} sx={{ mt: 2 }}>
+            {whatsappWarning ? (
+              <Alert severity="warning">{whatsappWarning}</Alert>
+            ) : null}
+            <Button
+              variant="option"
+              color="inherit"
+              startIcon={
+                (pdfAction === "print") ? <CircularProgress size={16} color="inherit" /> : <Printer size={18} />
+              }
+              disabled={busy}
+              onClick={() => {
+                void handlePdfAction("print");
+              }}>
+              Imprimir
+            </Button>
+            <Button
+              variant="option"
+              color="inherit"
+              startIcon={
+                (pdfAction === "download") ? <CircularProgress size={16} color="inherit" /> : <Download size={18} />
+              }
+              disabled={busy}
+              onClick={() => {
+                void handlePdfAction("download");
+              }}>
+              Descargar PDF
+            </Button>
+            <Button
+              variant="contained"
+              color="primary"
+              startIcon={<MessageCircle size={18} />}
+              disabled={busy}
+              onClick={() => {
+                setWhatsappWarning(null);
+                setConfirmingWhatsapp(true);
+              }}>
+              Enviar por WhatsApp
+            </Button>
+          </Stack>
+        )}
       </DialogContent>
     </Dialog>
   );

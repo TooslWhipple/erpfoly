@@ -18,6 +18,7 @@ import {
   FileUp,
   History,
   Mail,
+  MessageCircle,
   Phone,
   Store,
   User,
@@ -54,6 +55,8 @@ function getActivityIcon(code: string) {
       );
     case "BURO_REPORT":
       return <FileUp size={16} color={theme.palette.text.secondary} />;
+    case "ACCOUNT_STATEMENT":
+      return <MessageCircle size={16} color={theme.palette.text.secondary} />;
     default:
       return <History size={16} color={theme.palette.text.secondary} />;
   }
@@ -90,6 +93,9 @@ export function ActivityTab({
       : activity.createdBy.name;
     if (activity.activityType.code === "DEACTIVATION") {
       return `Baja registrada del cliente por ${author}`;
+    }
+    if (activity.activityType.code === "ACCOUNT_STATEMENT") {
+      return `${activity.activityType.name} realizado por ${author}`;
     }
     return `${activity.activityType.name} realizada por ${author}`;
   };

@@ -31,9 +31,9 @@ export type DeliveryCapacityRule = {
 
 export type CreateDeliveryCapacityRulePayload = {
   name: string;
-  defaultMaxPerDay: number;
   shippingZoneIds: number[];
-  weekdayOverrides?: DeliveryCapacityWeekdayOverride[];
+  /** One entry per weekday (0 = Sunday … 6 = Saturday). */
+  weekdayOverrides: DeliveryCapacityWeekdayOverride[];
 };
 
 export type UpdateDeliveryCapacityRulePayload = Partial<CreateDeliveryCapacityRulePayload> & {

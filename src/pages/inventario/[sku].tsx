@@ -421,6 +421,7 @@ function InventoryDetailContent({ sku }: { sku: string | undefined }) {
 
       {Number.isFinite(productIdNum) && productIdNum > 0 && (
         <PrintProductLabelsModal
+          key={printLabelsOpen ? `print-${productIdNum}` : "print-closed"}
           open={printLabelsOpen}
           onClose={() => setPrintLabelsOpen(false)}
           productId={productIdNum}

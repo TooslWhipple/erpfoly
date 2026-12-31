@@ -79,8 +79,12 @@ export interface EtiquetaVentaPromotionOption {
   discountRate: number;
   /** Enganche percent points, 0–100. */
   advanceRate: number;
-  /** Ordered by credit term id; the printed label uses the first one. */
+  /** Credit terms ordered by months ascending. The label prints the longest. */
   creditTermMonths: number[];
+  /** Longest configured credit term, or null when the promotion has none. */
+  printedCreditMonths: number | null;
+  /** Down payment percent the label uses for this credit promotion. */
+  minDownPaymentPercent: number;
   purchaseTypeCodes: string[];
   startDate: string;
   endDate: string | null;
@@ -113,6 +117,8 @@ export interface FetchEtiquetaVentaPdfPayload {
   productId: number;
   quantity: number;
   promotionId?: number | null;
+  cashPromotionId?: number | null;
+  creditPromotionId?: number | null;
   branchId?: number | null;
 }
 
@@ -123,6 +129,8 @@ export async function fetchEtiquetaVentaPdf(
   return fetchLabelPdf("etiqueta-venta", {
     productId: payload.productId,
     quantity: payload.quantity,
+    cashPromotionId: payload.cashPromotionId ?? null,
+    creditPromotionId: payload.creditPromotionId ?? null,
     promotionId: payload.promotionId ?? null,
     branchId: payload.branchId ?? null,
   });

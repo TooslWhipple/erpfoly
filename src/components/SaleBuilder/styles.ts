@@ -16,6 +16,7 @@ export {
   CartItemThumb,
   PriceSummaryRow,
   PriceField,
+  PromotionField,
   TotalBar,
   PaymentTypeRow,
   PaymentTypeButton,

@@ -1,4 +1,13 @@
-import { Alert, Box, Chip, IconButton, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Chip,
+  IconButton,
+  MenuItem,
+  Select,
+  Stack,
+  Typography,
+} from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import NumberSpinner from "@/components/NumberSpinner";
@@ -8,6 +17,8 @@ import {
   CartItemThumb,
   PriceField,
   PriceSummaryRow,
+  PromotionField,
+  saleInputSx,
 } from "./styles";
 import { lineTotal } from "@/utils/saleCartPricing";
 import {
@@ -89,6 +100,55 @@ export interface SaleCartItemProps {
   specialDiscountAmount?: number;
   onRemove: (productId: number) => void;
   onQtyChange: (productId: number, delta: number) => void;
+  onPromotionChange: (productId: number, promotionId: number) => void;
+}
+
+function CartItemPromotionSelect({
+  item,
+  onChange,
+}: {
+  item: CartItem;
+  onChange: (promotionId: number) => void;
+}) {
+  const promotions = item.promotions;
+  if (!promotions) return null;
+
+  const labelId = `cart-promotion-${item.productId}`;
+  return (
+    <PromotionField>
+      <Typography
+        id={labelId}
+        variant="caption"
+        color="text.secondary"
+        display="block"
+        mb={0.5}
+      >
+        Promoción
+      </Typography>
+      {promotions.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Sin promociones para este tipo de venta
+        </Typography>
+      ) : (
+        <Select
+          fullWidth
+          size="small"
+          sx={saleInputSx}
+          value={item.promotionId ?? promotions[0].id}
+          onChange={(event) => onChange(Number(event.target.value))}
+          SelectDisplayProps={{ "aria-labelledby": labelId }}
+        >
+          {promotions.map((promotion, index) => (
+            <MenuItem key={promotion.id} value={promotion.id}>
+              {promotion.name} · {promotion.discountRate}% (-
+              {formatCurrency(promotion.discountAmount)})
+              {index === 0 && promotions.length > 1 ? " · Mayor descuento" : ""}
+            </MenuItem>
+          ))}
+        </Select>
+      )}
+    </PromotionField>
+  );
 }
 
 export function SaleCartItemRow({
@@ -100,6 +160,7 @@ export function SaleCartItemRow({
   specialDiscountAmount = 0,
   onRemove,
   onQtyChange,
+  onPromotionChange,
 }: SaleCartItemProps) {
   const branchSrc = item.sources.find(
     (s) => s.sourceType === "branch" && s.quantity > 0,
@@ -260,6 +321,15 @@ export function SaleCartItemRow({
             </PriceField>
           </PriceSummaryRow>
         </>
+      )}
+
+      {!isCajeroMode && (
+        <CartItemPromotionSelect
+          item={item}
+          onChange={(promotionId) =>
+            onPromotionChange(item.productId, promotionId)
+          }
+        />
       )}
 
       <BackorderChip

@@ -47,8 +47,16 @@ export function inventorySourcesMatch(
  * updates the quote.
  */
 export function quoteCartMatchesSaved(
-  cart: Array<{ saleItemId?: number; quantity: number }>,
-  savedItems: Array<{ id: number; quantity: number }>,
+  cart: Array<{
+    saleItemId?: number;
+    quantity: number;
+    selectedPromotionId?: number | null;
+  }>,
+  savedItems: Array<{
+    id: number;
+    quantity: number;
+    selectedPromotionId?: number | null;
+  }>,
 ): boolean {
   if (cart.length !== savedItems.length) return false;
   const savedById = new Map(savedItems.map((item) => [item.id, item]));
@@ -57,8 +65,36 @@ export function quoteCartMatchesSaved(
     if (item.saleItemId == null || seen.has(item.saleItemId)) return false;
     seen.add(item.saleItemId);
     const saved = savedById.get(item.saleItemId);
-    return saved != null && item.quantity === saved.quantity;
+    return (
+      saved != null &&
+      item.quantity === saved.quantity &&
+      (item.selectedPromotionId ?? null) === (saved.selectedPromotionId ?? null)
+    );
   });
+}
+
+/**
+ * A registered sale already took its pieces out of the branch existence, so
+ * the live stock no longer shows them. The saved sources do.
+ */
+export function cartReservedAtBranch(
+  cart: Array<{
+    quantity: number;
+    backorderedQuantity: number;
+    sources: InventorySource[];
+  }>,
+  branchId: number,
+): boolean {
+  return (
+    cart.length > 0 &&
+    cart.every(
+      (item) =>
+        item.backorderedQuantity === 0 &&
+        item.sources
+          .filter((source) => source.branchId === branchId)
+          .reduce((sum, source) => sum + source.quantity, 0) >= item.quantity,
+    )
+  );
 }
 
 /** Cart +/- only changes line qty; picked sources must be resized to match. */

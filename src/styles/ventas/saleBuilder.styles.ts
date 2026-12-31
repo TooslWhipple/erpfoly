@@ -263,6 +263,11 @@ export const PriceField = styled('div')({
   minWidth: 0,
 });
 
+export const PromotionField = styled('div')(({ theme }) => ({
+  marginTop: theme.spacing(1.5),
+  maxWidth: 420,
+}));
+
 export const TotalBar = styled('div')(({ theme }) => ({
   backgroundColor: theme.palette.background.lowerGray,
   borderRadius: 8,

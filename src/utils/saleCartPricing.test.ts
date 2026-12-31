@@ -101,6 +101,7 @@ const [quoted] = patchCartLinePrices<
     | "selectedPromotionId"
     | "promotionId"
     | "promotions"
+    | "lowRotation"
   >
 >(
   [
@@ -132,6 +133,27 @@ const automatic = selectCartLinePromotion(picked, 2);
 assert.equal(automatic.selectedPromotionId, null);
 assert.equal(automatic.discountAmount, 400);
 assert.equal(selectCartLinePromotion(quoted, 99), quoted);
+// Low rotation (10 % of 2,000) stays when the seller changes the promotion.
+const [withLowRotation] = patchCartLinePrices(
+  [quoted],
+  [
+    {
+      productId: 1,
+      originalPrice: 1000,
+      discountAmount: 560,
+      totalAmount: 1440,
+      promotionId: 2,
+      promotions: [
+        { id: 2, name: "Mejor", discountRate: 20, discountAmount: 360 },
+        { id: 1, name: "A plazos", discountRate: 5, discountAmount: 90 },
+      ],
+      lowRotation: { discountRate: 10, discountAmount: 200 },
+    },
+  ],
+);
+const pickedOverLowRotation = selectCartLinePromotion(withLowRotation, 1);
+assert.equal(pickedOverLowRotation.discountAmount, 290);
+assert.equal(lineTotal(pickedOverLowRotation), 1710);
 // A quote without promotions (purchase-type change) keeps the ones on screen.
 assert.equal(
   patchCartLinePrices(

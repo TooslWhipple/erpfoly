@@ -1,4 +1,7 @@
-import type { CartItemPromotion } from "@/types/ventas.types";
+import type {
+  CartItemLowRotation,
+  CartItemPromotion,
+} from "@/types/ventas.types";
 
 export type PricedCartLine = {
   originalPrice: number;
@@ -103,12 +106,14 @@ export type PreviewPricedLine = {
   totalAmount: number;
   promotionId?: number | null;
   promotions?: CartItemPromotion[];
+  lowRotation?: CartItemLowRotation | null;
 };
 
 type PromotionFields = {
   selectedPromotionId?: number | null;
   promotionId?: number | null;
   promotions?: CartItemPromotion[];
+  lowRotation?: CartItemLowRotation | null;
 };
 
 /**
@@ -121,7 +126,12 @@ export function selectCartLinePromotion<
   const promotions = item.promotions ?? [];
   const promotion = promotions.find((option) => option.id === promotionId);
   if (!promotion) return item;
-  const priced = { ...item, discountAmount: promotion.discountAmount };
+  const priced = {
+    ...item,
+    discountAmount: roundCents(
+      (item.lowRotation?.discountAmount ?? 0) + promotion.discountAmount,
+    ),
+  };
   return {
     ...priced,
     promotionId,
@@ -153,6 +163,7 @@ export function patchCartLinePrices<
         ? {
             promotions: priced.promotions,
             promotionId: priced.promotionId ?? null,
+            lowRotation: priced.lowRotation ?? null,
           }
         : {}),
     };

@@ -25,6 +25,7 @@ import { buildListUrl } from "@/lib/apiHelpers";
 import { dataUrlToFile } from "@/utils/creditApplicationIntake";
 import { downloadBlob, printPdfBlob } from "@/lib/printing";
 import type {
+  CartItemLowRotation,
   CartItemPromotion,
   SaleListItem,
   GetSalesParams,
@@ -723,6 +724,7 @@ export type PricePreviewLine = {
   totalAmount: number;
   promotionId?: number | null;
   promotions?: CartItemPromotion[];
+  lowRotation?: CartItemLowRotation | null;
 };
 
 export type PricePreview = {

@@ -111,7 +111,7 @@ function CartItemPromotionSelect({
   onChange: (promotionId: number) => void;
 }) {
   const promotions = item.promotions;
-  if (!promotions) return null;
+  if (!promotions?.length) return null;
 
   const labelId = `cart-promotion-${item.productId}`;
   return (
@@ -125,28 +125,22 @@ function CartItemPromotionSelect({
       >
         Promoción
       </Typography>
-      {promotions.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          Sin promociones para este tipo de venta
-        </Typography>
-      ) : (
-        <Select
-          fullWidth
-          size="small"
-          sx={saleInputSx}
-          value={item.promotionId ?? promotions[0].id}
-          onChange={(event) => onChange(Number(event.target.value))}
-          SelectDisplayProps={{ "aria-labelledby": labelId }}
-        >
-          {promotions.map((promotion, index) => (
-            <MenuItem key={promotion.id} value={promotion.id}>
-              {promotion.name} · {promotion.discountRate}% (-
-              {formatCurrency(promotion.discountAmount)})
-              {index === 0 && promotions.length > 1 ? " · Mayor descuento" : ""}
-            </MenuItem>
-          ))}
-        </Select>
-      )}
+      <Select
+        fullWidth
+        size="small"
+        sx={saleInputSx}
+        value={item.promotionId ?? promotions[0].id}
+        onChange={(event) => onChange(Number(event.target.value))}
+        SelectDisplayProps={{ "aria-labelledby": labelId }}
+      >
+        {promotions.map((promotion, index) => (
+          <MenuItem key={promotion.id} value={promotion.id}>
+            {promotion.name} · {promotion.discountRate}% (-
+            {formatCurrency(promotion.discountAmount)})
+            {index === 0 && promotions.length > 1 ? " · Mayor descuento" : ""}
+          </MenuItem>
+        ))}
+      </Select>
     </PromotionField>
   );
 }

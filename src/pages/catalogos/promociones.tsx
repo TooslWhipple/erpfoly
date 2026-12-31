@@ -51,10 +51,12 @@ export default function Promociones() {
   const [selectedDepartments, setSelectedDepartments] = useState<string[]>([
     FILTER_ALL,
   ]);
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const listExtraParams = useMemo(() => {
     const branchIds = extractNumericIds(selectedBranches);
     const departmentIds = extractNumericIds(selectedDepartments);
     return {
+      sortOrder,
       ...(branchIds.length > 0
         ? {
             branchIds,
@@ -66,7 +68,7 @@ export default function Promociones() {
           }
         : {}),
     };
-  }, [selectedBranches, selectedDepartments]);
+  }, [selectedBranches, selectedDepartments, sortOrder]);
   const {
     data: promotionRows,
     total: totalRows,
@@ -202,6 +204,13 @@ export default function Promociones() {
     },
     [setPage],
   );
+  const handleSortChange = useCallback(
+    (_field: string, order: "asc" | "desc") => {
+      setSortOrder(order);
+      setPage(0);
+    },
+    [setPage],
+  );
   const columns = useMemo<Column<PromotionListItem>[]>(
     () => [
       {
@@ -256,6 +265,13 @@ export default function Promociones() {
         id: "branch_summary",
         label: "Sucursales",
         size: "lg",
+      },
+      {
+        id: "created_at",
+        label: "Fecha registro",
+        type: "date",
+        size: "md",
+        sortable: true,
       },
     ],
     [],
@@ -320,6 +336,9 @@ export default function Promociones() {
         totalRows={totalRows}
         onPageChange={handlePageChange}
         onRowsPerPageChange={handleRowsPerPageChange}
+        sortField="created_at"
+        sortOrder={sortOrder}
+        onSortChange={handleSortChange}
         emptyMessage="No hay promociones registradas"
         onRowClick={handleViewDetails}
       />

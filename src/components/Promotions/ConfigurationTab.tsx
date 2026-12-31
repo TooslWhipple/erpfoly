@@ -7,10 +7,10 @@ import {
   Typography,
   Divider,
 } from "@mui/material";
-import { Checkbox, FormTextField, RadioButton } from "@/components";
+import { Checkbox, FormDatePicker, FormTextField, RadioButton } from "@/components";
 import { FormCard } from "@/styles/catalogos/productos.styles";
 import { SwitchContainer } from "@/styles/catalogos/promociones.styles";
-import type { PromotionFormState, FormErrors } from "@/types/promociones.types";
+import type { PromotionFormState, FormErrors, PromotionScopeMode } from "@/types/promociones.types";
 import type { PromotionFormConfiguration } from "@/services/promociones.service";
 import { USE_SINGLE_DOWN_PAYMENT } from "@/lib/promotionDownPayment";
 
@@ -23,7 +23,14 @@ interface ConfigurationTabProps {
   configurationError: string | null;
   onFieldChange: (field: keyof PromotionFormState, value: unknown) => void;
   onErrorClear: (field: string) => void;
+  /** Shows the scope mode selector when provided. */
+  onScopeModeChange?: (mode: PromotionScopeMode) => void;
 }
+
+const SCOPE_MODE_OPTIONS: { value: PromotionScopeMode; label: string }[] = [
+  { value: "department", label: "Por departamento" },
+  { value: "supplier", label: "Por proveedor" },
+];
 
 function selectedPurchaseType(
   configuration: PromotionFormConfiguration | undefined,
@@ -42,6 +49,7 @@ export function ConfigurationTab({
   configurationError,
   onFieldChange,
   onErrorClear,
+  onScopeModeChange,
 }: ConfigurationTabProps) {
   const purchaseType = selectedPurchaseType(configuration, formState.purchaseTypeId);
 
@@ -301,19 +309,15 @@ export function ConfigurationTab({
         </Stack>
         <Grid container spacing={2}>
           <Grid size={(isModal) ? { xs: 'grow' } : { xs: 12, sm: 3 }}>
-            <FormTextField
+            <FormDatePicker
               label="Fecha de inicio"
-              type="date"
               value={formState.startDate}
-              onChange={(e) => {
-                onFieldChange("startDate", e.target.value);
+              onChange={(value) => {
+                onFieldChange("startDate", value);
                 if (errors.startDate) onErrorClear("startDate");
               }}
               error={Boolean(errors.startDate)}
               helperText={errors.startDate}
-              InputLabelProps={{
-                shrink: true,
-              }}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: "auto" }}>
@@ -325,24 +329,44 @@ export function ConfigurationTab({
             </SwitchContainer>
           </Grid>
           <Grid size={(isModal) ? { xs: 'grow' } : { xs: 12, sm: 3 }}>
-            <FormTextField
+            <FormDatePicker
               label="Fecha de fin"
-              type="date"
               value={formState.endDate || ""}
-              onChange={(e) => {
-                onFieldChange("endDate", e.target.value);
+              minDate={formState.startDate}
+              onChange={(value) => {
+                onFieldChange("endDate", value);
                 if (errors.endDate) onErrorClear("endDate");
               }}
               error={Boolean(errors.endDate)}
               helperText={errors.endDate}
               disabled={!formState.hasEndDate}
-              InputLabelProps={{
-                shrink: true,
-              }}
             />
           </Grid>
         </Grid>
       </FormCard>
+
+      {onScopeModeChange && (
+        <FormCard>
+          <Stack spacing={0.5}>
+            <Typography variant="h6">Alcance de productos</Typography>
+            <Typography variant="body2" color="text.secondary">
+              Elige cómo seleccionar los productos a los que se aplicará la promoción.
+            </Typography>
+          </Stack>
+          <Grid container spacing={1} flexWrap="wrap">
+            {SCOPE_MODE_OPTIONS.map((option) => (
+              <Grid key={option.value} size={{ xs: "auto" }}>
+                <RadioButton
+                  value={option.value}
+                  label={option.label}
+                  checked={(formState.productScopeMode ?? "department") === option.value}
+                  onChange={() => onScopeModeChange(option.value)}
+                />
+              </Grid>
+            ))}
+          </Grid>
+        </FormCard>
+      )}
     </>
   );
 }

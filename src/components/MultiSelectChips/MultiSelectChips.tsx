@@ -30,6 +30,9 @@ export interface MultiSelectChipsProps {
     emptyText?: string;
     searchable?: boolean;
     searchPlaceholder?: string;
+    /** Caps the available chips shown; meant for large catalogs. */
+    maxAvailable?: number;
+    hideToggleAll?: boolean;
 }
 
 export function MultiSelectChips({
@@ -43,6 +46,8 @@ export function MultiSelectChips({
     emptyText = "No hay elementos seleccionados",
     searchable = false,
     searchPlaceholder = "Buscar",
+    maxAvailable,
+    hideToggleAll = false,
 }: MultiSelectChipsProps) {
     const [searchValue, setSearchValue] = useState("");
 
@@ -55,6 +60,9 @@ export function MultiSelectChips({
             String(item.label).toLowerCase().includes(term),
         );
     }, [items, selectedIds, searchable, searchValue]);
+
+    const visibleItems = maxAvailable != null ? availableItems.slice(0, maxAvailable) : availableItems;
+    const hiddenCount = availableItems.length - visibleItems.length;
 
     const handleAdd = (id: string | number) => {
         if (disabled) return;
@@ -75,10 +83,10 @@ export function MultiSelectChips({
 
     return (
         <Stack spacing={1}>
-            {label || items.length > 0 ? (
+            {label || (items.length > 0 && !hideToggleAll) ? (
                 <LabelRow>
                     {label && <Label>{label}</Label>}
-                    {items.length > 0 && (
+                    {items.length > 0 && !hideToggleAll && (
                         <Button
                             variant="text"
                             size="small"
@@ -135,7 +143,7 @@ export function MultiSelectChips({
                 availableItems.length > 0 &&
                 <AvailableContainer>
                     {
-                        availableItems.map((item) => (
+                        visibleItems.map((item) => (
                             <AvailableChip
                                 key={item.id}
                                 label={item.label}
@@ -146,6 +154,10 @@ export function MultiSelectChips({
                     }
                 </AvailableContainer>
             }
+
+            {hiddenCount > 0 && (
+                <HelperText>{hiddenCount} más. Usa el buscador para encontrarlos.</HelperText>
+            )}
 
             {helperText && (error) ? <ErrorText>{helperText}</ErrorText> : <HelperText>{helperText}</HelperText>
             }

@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Stack,
-  TextField,
-  Typography,
-} from "@mui/material";
-import { ChevronDown } from "lucide-react";
+import { Alert, Stack, TextField, Typography } from "@mui/material";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -46,6 +37,7 @@ import {
 } from "@/services/delivery-calendar.service";
 import type {
   DeliveryCapacityRule,
+  DeliveryCapacityWeekdayOverride,
   DeliveryHoliday,
 } from "@/types/delivery-calendar.types";
 import {
@@ -85,7 +77,6 @@ const ESTATUS_CHIP_VARIANTS: Record<string, StatusChipVariant> = {
 
 type RuleFormShape = {
   name: string;
-  defaultMaxPerDay: string;
   shippingZoneIds: (string | number)[];
 };
 
@@ -99,19 +90,6 @@ function buildRuleFields(zoneItems: AutocompleteItem[]) {
       label: "Nombre",
       type: "text",
       placeholder: "Ej. Ruta norte",
-    },
-    {
-      name: "defaultMaxPerDay",
-      schema: z
-        .string()
-        .min(1, "El cupo diario es requerido")
-        .refine(
-          (s) => /^\d+$/.test(s.trim()) && Number(s) >= 1,
-          "Debe ser un entero mayor o igual a 1",
-        ),
-      label: "Entregas máximas por día",
-      type: "number",
-      placeholder: "10",
     },
     {
       name: "shippingZoneIds",
@@ -167,20 +145,41 @@ function weekdayValuesFromRule(rule: DeliveryCapacityRule | undefined): string[]
   return values;
 }
 
-function parseWeekdayOverrides(values: string[]) {
-  const overrides: { dayOfWeek: number; maxPerDay: number }[] = [];
-  values.forEach((raw, dayOfWeek) => {
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    const maxPerDay = Number(trimmed);
-    if (!Number.isInteger(maxPerDay) || maxPerDay < 0) {
-      throw new Error(
-        `El cupo de ${WEEKDAY_LABELS[dayOfWeek]} debe ser un entero mayor o igual a 0`,
-      );
-    }
-    overrides.push({ dayOfWeek, maxPerDay });
+// Upper bound of the PostgreSQL INTEGER column that stores the capacity.
+const MAX_WEEKDAY_CAPACITY = 2147483647;
+
+function getWeekdayError(raw: string, dayOfWeek: number): string | null {
+  const label = WEEKDAY_LABELS[dayOfWeek];
+  const trimmed = raw.trim();
+  if (!trimmed) return `El cupo de ${label} es requerido`;
+  const maxPerDay = Number(trimmed);
+  if (!/^\d+$/.test(trimmed)) {
+    return `El cupo de ${label} debe ser un entero mayor o igual a 0`;
+  }
+  if (maxPerDay > MAX_WEEKDAY_CAPACITY) {
+    return `El cupo de ${label} excede el máximo permitido`;
+  }
+  return null;
+}
+
+function parseWeekdayOverrides(values: string[]): DeliveryCapacityWeekdayOverride[] {
+  return WEEKDAY_LABELS.map((_label, dayOfWeek) => {
+    const raw = values[dayOfWeek] ?? "";
+    const error = getWeekdayError(raw, dayOfWeek);
+    if (error) throw new Error(error);
+    return { dayOfWeek, maxPerDay: Number(raw.trim()) };
   });
-  return overrides;
+}
+
+function formatWeekdayOverrides(overrides: DeliveryCapacityWeekdayOverride[]): string {
+  if (overrides.length === 0) return "—";
+  return [...overrides]
+    .sort((a, b) => a.dayOfWeek - b.dayOfWeek)
+    .map(
+      (item) =>
+        `${WEEKDAY_LABELS[item.dayOfWeek]?.slice(0, 3) ?? item.dayOfWeek}: ${item.maxPerDay}`,
+    )
+    .join(" · ");
 }
 
 function parseZoneIds(ids: (string | number)[]): number[] {
@@ -256,6 +255,15 @@ export default function CalendarioRepartoPage() {
     { open: false } | { open: true; holiday?: DeliveryHoliday }
   >({ open: false });
   const [weekdayValues, setWeekdayValues] = useState<string[]>(emptyWeekdayValues());
+  const [touchedWeekdays, setTouchedWeekdays] = useState<boolean[]>([]);
+  const weekdayErrors = useMemo(
+    () => WEEKDAY_LABELS.map((_label, index) => getWeekdayError(weekdayValues[index] ?? "", index)),
+    [weekdayValues],
+  );
+  const weekdaysValid = useMemo(
+    () => weekdayErrors.every((error) => error === null),
+    [weekdayErrors],
+  );
   const [saving, setSaving] = useState(false);
 
   const [confirmState, setConfirmState] = useState<
@@ -273,12 +281,14 @@ export default function CalendarioRepartoPage() {
 
   const openCreateRule = () => {
     setWeekdayValues(emptyWeekdayValues());
+    setTouchedWeekdays([]);
     void refetchShippingZones();
     setRuleModal({ open: true });
   };
 
   const openEditRule = (rule: DeliveryCapacityRule) => {
     setWeekdayValues(weekdayValuesFromRule(rule));
+    setTouchedWeekdays([]);
     void refetchShippingZones();
     setRuleModal({ open: true, rule });
   };
@@ -286,7 +296,7 @@ export default function CalendarioRepartoPage() {
   const handleSaveRule = async (
     value: SchemaOutputFromFields<ReturnType<typeof buildRuleFields>>,
   ) => {
-    let weekdayOverrides: { dayOfWeek: number; maxPerDay: number }[];
+    let weekdayOverrides: DeliveryCapacityWeekdayOverride[];
     try {
       weekdayOverrides = parseWeekdayOverrides(weekdayValues);
     } catch (error) {
@@ -297,7 +307,6 @@ export default function CalendarioRepartoPage() {
     setSaving(true);
     const payload = {
       name: value.name.trim(),
-      defaultMaxPerDay: Number(value.defaultMaxPerDay),
       shippingZoneIds: parseZoneIds(value.shippingZoneIds),
       weekdayOverrides,
     };
@@ -404,23 +413,10 @@ export default function CalendarioRepartoPage() {
         "—",
     },
     {
-      id: "defaultMaxPerDay",
-      label: "Cupo / día",
-      size: "sm",
-    },
-    {
       id: "weekdayOverrides",
       label: "Por día de semana",
-      size: "md",
-      format: (_value, row) =>
-        row.weekdayOverrides.length === 0
-          ? "Cupo general"
-          : row.weekdayOverrides
-              .map(
-                (item) =>
-                  `${WEEKDAY_LABELS[item.dayOfWeek]?.slice(0, 3) ?? item.dayOfWeek}: ${item.maxPerDay}`,
-              )
-              .join(" · "),
+      size: "xl",
+      format: (_value, row) => formatWeekdayOverrides(row.weekdayOverrides),
     },
     {
       id: "status",
@@ -495,12 +491,10 @@ export default function CalendarioRepartoPage() {
   const ruleDefaultValues: SchemaInputFromFields<typeof ruleFields> = editingRule
     ? {
         name: editingRule.name,
-        defaultMaxPerDay: String(editingRule.defaultMaxPerDay),
         shippingZoneIds: editingRule.shippingZoneIds,
       }
     : {
         name: "",
-        defaultMaxPerDay: "10",
         shippingZoneIds: [],
       };
 
@@ -520,7 +514,7 @@ export default function CalendarioRepartoPage() {
       <Stack direction="column" spacing={3}>
         <Title
           title="Calendario de reparto"
-          description="Configura el cupo diario de entregas por zona de envío y los días festivos."
+          description="Configura el cupo de entregas por día de la semana para cada zona de envío y los días festivos."
         />
 
         <TabFilters
@@ -605,21 +599,15 @@ export default function CalendarioRepartoPage() {
         onSubmit={handleSaveRule}
         loading={saving}
         confirmLabel={editingRule ? "Guardar" : "Crear"}
+        confirmDisabled={!weekdaysValid}
         maxWidth="sm"
         fullWidth
         validateOn="submit"
-        allowInvalidSubmit
         customFieldLayout
       >
         {({ form }) => (
           <Stack spacing={2} sx={{ pt: 1 }}>
             <FormField form={form} name="name" label="Nombre" type="text" />
-            <FormField
-              form={form}
-              name="defaultMaxPerDay"
-              label="Entregas máximas por día"
-              type="number"
-            />
             <FormField
               form={form}
               name="shippingZoneIds"
@@ -634,35 +622,54 @@ export default function CalendarioRepartoPage() {
                 <Link href="/catalogos/costos-envio">Costo de envío</Link>.
               </Typography>
             ) : null}
-            <Accordion disableGutters elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
-              <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-                <Typography variant="body2" fontWeight={600}>
-                  Cupo por día de la semana (opcional)
+            <Stack
+              component="section"
+              aria-labelledby="weekday-capacity-title"
+              spacing={1.5}
+              sx={{ p: 2, border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+            >
+              <Stack spacing={0.5}>
+                <Typography id="weekday-capacity-title" variant="body2" fontWeight={600}>
+                  Cupo por día de la semana
                 </Typography>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Stack spacing={1.5}>
-                  <Typography variant="caption" color="text.secondary">
-                    Si dejas un día vacío, se usa el cupo general. Usa 0 para cerrar ese día.
-                  </Typography>
-                  {WEEKDAY_LABELS.map((label, index) => (
-                    <TextField
-                      key={label}
-                      size="small"
-                      type="number"
-                      label={label}
-                      value={weekdayValues[index]}
-                      onChange={(event) => {
-                        const next = [...weekdayValues];
-                        next[index] = event.target.value;
-                        setWeekdayValues(next);
-                      }}
-                      inputProps={{ min: 0, step: 1 }}
-                    />
-                  ))}
-                </Stack>
-              </AccordionDetails>
-            </Accordion>
+                <Typography variant="caption" color="text.secondary">
+                  Define el máximo de entregas para cada día. Usa 0 para cerrar ese día.
+                </Typography>
+              </Stack>
+              {WEEKDAY_LABELS.map((label, index) => {
+                const error = weekdayErrors[index];
+                // Empty fields only show an error after the user leaves them.
+                const hasVisibleError =
+                  error !== null &&
+                  (touchedWeekdays[index] || weekdayValues[index].trim() !== "");
+                return (
+                  <TextField
+                    key={label}
+                    size="small"
+                    type="number"
+                    label={label}
+                    required
+                    disabled={saving}
+                    value={weekdayValues[index]}
+                    onChange={(event) => {
+                      const next = [...weekdayValues];
+                      next[index] = event.target.value;
+                      setWeekdayValues(next);
+                    }}
+                    onBlur={() =>
+                      setTouchedWeekdays((prev) => {
+                        const next = [...prev];
+                        next[index] = true;
+                        return next;
+                      })
+                    }
+                    error={hasVisibleError}
+                    helperText={hasVisibleError ? error : undefined}
+                    slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                  />
+                );
+              })}
+            </Stack>
           </Stack>
         )}
       </ModalFormZod>

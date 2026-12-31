@@ -5,6 +5,7 @@ export interface PromotionListItem {
   discount_rate: number;
   start_date: string;
   end_date: string | null;
+  created_at: string;
   purchase_type_code: string;
   purchase_type_label: string;
   department_summary: string;
@@ -39,6 +40,8 @@ export const EMPTY_SUPPLIER_SELECTION: PromotionSupplierSelectionState = {
   excludedIds: [],
 };
 
+export type PromotionScopeMode = "department" | "supplier";
+
 export interface PromotionFormState {
   name: string;
   percentage: string;
@@ -60,6 +63,11 @@ export interface PromotionFormState {
   selectedBranchIds: number[];
   suppliers: PromotionSupplier[];
   supplierSelection: PromotionSupplierSelectionState;
+  /** Scope fields are only used by the catalog form, not the product modal. */
+  productScopeMode?: PromotionScopeMode;
+  selectedSupplierIds?: number[];
+  /** Supplier-wide promotion saved before scope modes existed, left untouched. */
+  preserveLegacyScope?: boolean;
 }
 
 export interface FormErrors {

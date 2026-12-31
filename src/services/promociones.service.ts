@@ -56,6 +56,8 @@ export interface PromotionFormConfiguration {
 	customerLevels: PromotionFormCustomerLevelEntry[];
 }
 
+export type PromotionScopeModeApi = "DEPARTMENT" | "SUPPLIER";
+
 export interface PromotionDetail {
 	id: number;
 	name: string;
@@ -70,6 +72,7 @@ export interface PromotionDetail {
 		customer_level_id: number;
 		percentage: number;
 	}>;
+	product_scope_mode?: PromotionScopeModeApi;
 	product_ids: number[];
 	department_ids: number[];
 	line_ids: number[];
@@ -77,6 +80,7 @@ export interface PromotionDetail {
 		select_all: boolean;
 		line_ids: number[];
 		department_ids: number[];
+		supplier_ids?: number[];
 		excluded_product_ids: number[];
 		included_product_ids: number[];
 	};
@@ -109,10 +113,14 @@ export interface SavePromotionPayload {
 		customerLevelId: number;
 		percentage: number;
 	}>;
+	productScopeMode?: PromotionScopeModeApi;
+	/** Omits product and supplier scope so the stored one is kept on update. */
+	preserveScope?: boolean;
 	productIds?: number[];
 	productSelection?: {
 		selectAll: boolean;
-		lineIds: number[];
+		lineIds?: number[];
+		supplierIds?: number[];
 		excludedProductIds?: number[];
 		includedProductIds?: number[];
 	};
@@ -138,10 +146,12 @@ export interface CreatePromotionApiPayload {
 		customer_level_id: number;
 		percentage: number;
 	}>;
+	product_scope_mode?: PromotionScopeModeApi;
 	product_ids?: number[];
 	product_selection?: {
 		select_all: boolean;
-		line_ids: number[];
+		line_ids?: number[];
+		supplier_ids?: number[];
 		excluded_product_ids?: number[];
 		included_product_ids?: number[];
 	};
@@ -171,7 +181,7 @@ function mapSavePromotionPayloadToApi(
 	payload: SavePromotionPayload
 ): CreatePromotionApiPayload {
 	const normalized = normalizeSavePromotionPayload(payload);
-	return {
+	const body: CreatePromotionApiPayload = {
 		name: normalized.name,
 		discount_rate: normalized.discountRate,
 		advance_rate: normalized.advanceRate,
@@ -186,11 +196,13 @@ function mapSavePromotionPayloadToApi(
 				percentage: row.percentage,
 			})
 		),
+		product_scope_mode: normalized.productScopeMode,
 		product_ids: normalized.productIds ?? [],
 		product_selection: normalized.productSelection
 			? {
 					select_all: normalized.productSelection.selectAll,
 					line_ids: normalized.productSelection.lineIds,
+					supplier_ids: normalized.productSelection.supplierIds,
 					excluded_product_ids:
 						normalized.productSelection.excludedProductIds ?? [],
 					included_product_ids:
@@ -207,6 +219,17 @@ function mapSavePromotionPayloadToApi(
 				}
 			: undefined,
 	};
+	if (normalized.preserveScope) {
+		delete body.product_scope_mode;
+		delete body.product_ids;
+		delete body.product_selection;
+		delete body.supplier_ids;
+		delete body.supplier_selection;
+	} else if (normalized.productScopeMode === "DEPARTMENT") {
+		delete body.supplier_ids;
+		delete body.supplier_selection;
+	}
+	return body;
 }
 
 function recordUnknown(v: unknown): Record<string, unknown> {
@@ -309,6 +332,8 @@ export interface GetPromotionsParams {
 	search?: string;
 	branchIds?: number[];
 	departmentIds?: number[];
+	/** Order by registration date. */
+	sortOrder?: "asc" | "desc";
 	[key: string]: unknown;
 }
 
@@ -329,6 +354,7 @@ function serializeListParams(
 		search: params.search,
 		branchIds,
 		departmentIds,
+		sortOrder: params.sortOrder,
 	};
 }
 

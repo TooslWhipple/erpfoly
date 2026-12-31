@@ -1195,7 +1195,7 @@ export default function VentaDetalle() {
                 <Stack spacing={1.5}>
                   <Stack direction="row" justifyContent="space-between">
                     <Typography variant="body2" color="text.secondary">
-                      Precio de artículos
+                      Precio de artículos (sin IVA)
                     </Typography>
                     <Typography variant="body2">
                       {formatCurrency(totals.merchandise)}
@@ -1207,7 +1207,7 @@ export default function VentaDetalle() {
                         Descuentos
                       </Typography>
                       <Typography variant="body2" color="error.main">
-                        -{formatCurrency(sale.discountAmount)}
+                        -{formatCurrency(totals.discount)}
                       </Typography>
                     </Stack>
                   )}
@@ -1217,7 +1217,7 @@ export default function VentaDetalle() {
                         Descuento Foly Puntos
                       </Typography>
                       <Typography variant="body2" color="error.main">
-                        -{formatCurrency(sale.loyaltyPointsValue)}
+                        -{formatCurrency(totals.loyaltyPoints)}
                       </Typography>
                     </Stack>
                   )}

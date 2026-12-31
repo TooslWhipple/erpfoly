@@ -3,6 +3,7 @@
  * Run: npx --yes tsx src/utils/saleCartPricing.test.ts
  */
 import assert from "node:assert/strict";
+import type { CartItem } from "@/types/ventas.types";
 import {
   cartLineDiscounts,
   cartListSubtotal,
@@ -11,6 +12,7 @@ import {
   lineTotal,
   merchandiseTotal,
   patchCartLinePrices,
+  selectCartLinePromotion,
 } from "./saleCartPricing";
 
 const line = { originalPrice: 15500, discountAmount: 2325, quantity: 1 };
@@ -83,5 +85,60 @@ const patched = patchCartLinePrices(
 );
 assert.equal(patched[0].discountAmount, 2325);
 assert.equal(patched[0].unitPrice, 13175);
+
+const promotions = [
+  { id: 2, name: "Mejor", discountRate: 20, discountAmount: 400 },
+  { id: 1, name: "A plazos", discountRate: 5, discountAmount: 100 },
+];
+const [quoted] = patchCartLinePrices<
+  Pick<
+    CartItem,
+    | "productId"
+    | "originalPrice"
+    | "discountAmount"
+    | "quantity"
+    | "unitPrice"
+    | "selectedPromotionId"
+    | "promotionId"
+    | "promotions"
+  >
+>(
+  [
+    {
+      productId: 1,
+      originalPrice: 1000,
+      discountAmount: 0,
+      quantity: 2,
+      unitPrice: 1000,
+    },
+  ],
+  [
+    {
+      productId: 1,
+      originalPrice: 1000,
+      discountAmount: 400,
+      totalAmount: 1600,
+      promotionId: 2,
+      promotions,
+    },
+  ],
+);
+const picked = selectCartLinePromotion(quoted, 1);
+assert.equal(picked.promotionId, 1);
+assert.equal(picked.selectedPromotionId, 1);
+assert.equal(lineTotal(picked), 1900);
+assert.equal(picked.unitPrice, 950);
+const automatic = selectCartLinePromotion(picked, 2);
+assert.equal(automatic.selectedPromotionId, null);
+assert.equal(automatic.discountAmount, 400);
+assert.equal(selectCartLinePromotion(quoted, 99), quoted);
+// A quote without promotions (purchase-type change) keeps the ones on screen.
+assert.equal(
+  patchCartLinePrices(
+    [picked],
+    [{ productId: 1, originalPrice: 1000, discountAmount: 0, totalAmount: 2000 }],
+  )[0].promotions,
+  promotions,
+);
 
 console.log("saleCartPricing.test.ts: ok");

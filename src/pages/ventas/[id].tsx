@@ -73,6 +73,10 @@ import {
   sendSaleTicketWhatsApp,
 } from "@/services/sale-handover.service";
 import { formatCreditInstallmentPlan } from "@/utils/creditInstallmentPlan";
+import {
+  SALE_VAT_RATE,
+  saleTotalsBreakdown,
+} from "@/utils/saleTotalsBreakdown";
 import { isCashRegisterReturnQuery } from "@/lib/cashRegisterRoutes";
 import { usePermissions } from "@/hooks/usePermissions";
 import { CASH_REGISTERS_READ } from "@/lib/permissions";
@@ -571,6 +575,7 @@ export default function VentaDetalle() {
   const layawaySettled = layawayBalance?.isSettled ?? sale.layaway?.status === "COMPLETED";
   const isSaleCancelled = sale.status === "CANCELLED";
   const isDraftSale = sale.status === "DRAFT";
+  const totals = saleTotalsBreakdown(sale);
   const creditInstallmentPlan = sale.credit
     ? formatCreditInstallmentPlan(
       sale.credit.installments ?? [],
@@ -1190,10 +1195,10 @@ export default function VentaDetalle() {
                 <Stack spacing={1.5}>
                   <Stack direction="row" justifyContent="space-between">
                     <Typography variant="body2" color="text.secondary">
-                      Subtotal
+                      Precio de artículos
                     </Typography>
                     <Typography variant="body2">
-                      {formatCurrency(sale.subtotal)}
+                      {formatCurrency(totals.merchandise)}
                     </Typography>
                   </Stack>
                   {sale.discountAmount > 0 && (
@@ -1216,6 +1221,33 @@ export default function VentaDetalle() {
                       </Typography>
                     </Stack>
                   )}
+                  {totals.shipping > 0 && (
+                    <Stack direction="row" justifyContent="space-between">
+                      <Typography variant="body2" color="text.secondary">
+                        Envío
+                      </Typography>
+                      <Typography variant="body2">
+                        {formatCurrency(totals.shipping)}
+                      </Typography>
+                    </Stack>
+                  )}
+                  <Divider />
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">
+                      Subtotal (sin IVA)
+                    </Typography>
+                    <Typography variant="body2">
+                      {formatCurrency(totals.net)}
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">
+                      IVA ({SALE_VAT_RATE * 100}%)
+                    </Typography>
+                    <Typography variant="body2">
+                      {formatCurrency(totals.vat)}
+                    </Typography>
+                  </Stack>
                   <Stack direction="row" justifyContent="space-between">
                     <Typography
                       variant={sale.credit ? "body2" : "body1"}

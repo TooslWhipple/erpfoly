@@ -25,6 +25,7 @@ import { buildListUrl } from "@/lib/apiHelpers";
 import { dataUrlToFile } from "@/utils/creditApplicationIntake";
 import { downloadBlob, printPdfBlob } from "@/lib/printing";
 import type {
+  CartItemPromotion,
   SaleListItem,
   GetSalesParams,
   CashierSalesTabCounts,
@@ -351,6 +352,8 @@ export interface AddSaleItemPayload {
   product_id: number;
   quantity: number;
   inventory_sources?: Array<{ branch_id: number; quantity: number }>;
+  /** Promoción elegida; sin valor, la de mayor descuento. */
+  promotion_id?: number | null;
 }
 
 export async function addSaleItem(
@@ -365,6 +368,8 @@ export interface UpdateSaleItemPayload {
   inventory_sources?: Array<{ branch_id: number; quantity: number }>;
   /** Re-resuelve la cobertura viva y deja el faltante como por surtir. */
   accept_shortfall?: boolean;
+  /** null vuelve a la de mayor descuento; omitida, no cambia. */
+  promotion_id?: number | null;
 }
 
 export async function updateSaleItem(
@@ -716,6 +721,8 @@ export type PricePreviewLine = {
   originalPrice: number;
   discountAmount: number;
   totalAmount: number;
+  promotionId?: number | null;
+  promotions?: CartItemPromotion[];
 };
 
 export type PricePreview = {
@@ -730,7 +737,11 @@ export async function previewCartPrices(payload: {
   purchase_type_id: number;
   client_id?: number;
   layaway_term_id?: number;
-  items: Array<{ product_id: number; quantity: number }>;
+  items: Array<{
+    product_id: number;
+    quantity: number;
+    promotion_id?: number;
+  }>;
 }): Promise<PricePreview> {
   return unwrapOrThrow(
     await post<PricePreview>(`${BASE}/price-preview`, payload),

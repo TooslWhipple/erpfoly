@@ -1,3 +1,5 @@
+import type { CartItemPromotion } from "@/types/ventas.types";
+
 export type PricedCartLine = {
   originalPrice: number;
   discountAmount: number;
@@ -99,10 +101,41 @@ export type PreviewPricedLine = {
   originalPrice: number;
   discountAmount: number;
   totalAmount: number;
+  promotionId?: number | null;
+  promotions?: CartItemPromotion[];
 };
 
+type PromotionFields = {
+  selectedPromotionId?: number | null;
+  promotionId?: number | null;
+  promotions?: CartItemPromotion[];
+};
+
+/**
+ * Applies the promotion the seller picked, before the server quote comes back.
+ * The first one is what the system picks alone, so it is stored as no choice.
+ */
+export function selectCartLinePromotion<
+  T extends PricedCartLine & PromotionFields & { unitPrice: number },
+>(item: T, promotionId: number): T {
+  const promotions = item.promotions ?? [];
+  const promotion = promotions.find((option) => option.id === promotionId);
+  if (!promotion) return item;
+  const priced = { ...item, discountAmount: promotion.discountAmount };
+  return {
+    ...priced,
+    promotionId,
+    selectedPromotionId: promotion === promotions[0] ? null : promotionId,
+    unitPrice:
+      item.quantity > 0
+        ? lineTotal(priced) / item.quantity
+        : item.originalPrice,
+  };
+}
+
 export function patchCartLinePrices<
-  T extends PricedCartLine & { productId: number; unitPrice: number },
+  T extends PricedCartLine &
+    PromotionFields & { productId: number; unitPrice: number },
 >(cart: T[], lines: PreviewPricedLine[]): T[] {
   const byProduct = new Map(lines.map((line) => [line.productId, line]));
   return cart.map((item) => {
@@ -116,6 +149,12 @@ export function patchCartLinePrices<
         item.quantity > 0
           ? priced.totalAmount / item.quantity
           : priced.originalPrice,
+      ...(priced.promotions
+        ? {
+            promotions: priced.promotions,
+            promotionId: priced.promotionId ?? null,
+          }
+        : {}),
     };
   });
 }

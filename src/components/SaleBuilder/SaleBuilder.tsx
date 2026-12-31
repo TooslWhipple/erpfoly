@@ -174,6 +174,7 @@ import {
   toInventorySourcesPayload,
   inventorySourcesMatch,
   quoteCartMatchesSaved,
+  cartReservedAtBranch,
   cartPendingSupplyTotal,
   liveLineBackorderedQuantity,
 } from "@/utils/saleCartCoverage";
@@ -185,6 +186,7 @@ import {
   lineTotal,
   merchandiseTotal,
   patchCartLinePrices,
+  selectCartLinePromotion,
 } from "@/utils/saleCartPricing";
 import {
   allocateCheckoutTenders,
@@ -249,6 +251,7 @@ const STOCK_SHORTAGE_MESSAGE =
 type PendingDiscountMutation =
   | { kind: "qty"; productId: number; delta: number }
   | { kind: "remove"; productId: number }
+  | { kind: "promotion"; productId: number; promotionId: number }
   | { kind: "add" }
   | { kind: "paymentType"; value: SalePaymentType }
   | { kind: "cashierPaymentType"; value: SalePaymentType };
@@ -1000,6 +1003,7 @@ export function SaleBuilder({
         saleItemId: item.id,
         backorderedQuantity: item.backorderedQuantity,
         isDiscontinued: item.product.isDiscontinued,
+        selectedPromotionId: item.selectedPromotionId ?? null,
       })),
     );
 
@@ -1339,6 +1343,9 @@ export function SaleBuilder({
           ...(inventorySources.length > 0
             ? { inventory_sources: inventorySources }
             : {}),
+          ...(item.selectedPromotionId != null
+            ? { promotion_id: item.selectedPromotionId }
+            : {}),
         });
         if (itemRes.error) throw new Error(itemRes.error.message);
         if (itemRes.data?.id != null) {
@@ -1433,6 +1440,8 @@ export function SaleBuilder({
               !shortfallAccepted &&
               hydrated != null &&
               item.quantity === hydrated.quantity &&
+              (item.selectedPromotionId ?? null) ===
+                (hydrated.selectedPromotionId ?? null) &&
               inventorySourcesMatch(
                 inventorySources,
                 toInventorySourcesPayload(hydrated.inventorySources),
@@ -1444,6 +1453,7 @@ export function SaleBuilder({
                 ? { inventory_sources: inventorySources }
                 : {}),
               ...(shortfallAccepted ? { accept_shortfall: true } : {}),
+              promotion_id: item.selectedPromotionId ?? null,
             });
             if (updateRes.error) throw new Error(updateRes.error.message);
             shortfallItemIdsRef.current.delete(item.saleItemId);
@@ -1454,6 +1464,9 @@ export function SaleBuilder({
               quantity: item.quantity,
               ...(inventorySources.length > 0
                 ? { inventory_sources: inventorySources }
+                : {}),
+              ...(item.selectedPromotionId != null
+                ? { promotion_id: item.selectedPromotionId }
                 : {}),
             });
             if (itemRes.error) throw new Error(itemRes.error.message);
@@ -2289,10 +2302,14 @@ export function SaleBuilder({
 
   const isDeliveryBranchCurrent =
     effectiveDeliveryBranch?.id === currentBranchId;
+  const isReservedAtDeliveryBranch =
+    resumeSaleData?.status === "PENDING_CASHIER" &&
+    effectiveDeliveryBranch != null &&
+    cartReservedAtBranch(cart, effectiveDeliveryBranch.id);
   const isSameDayPickup =
     deliveryType === "pickup" &&
     isDeliveryBranchCurrent &&
-    hasStockAtDeliveryBranch === true;
+    (isReservedAtDeliveryBranch || hasStockAtDeliveryBranch === true);
 
   // El apartado difiere la fecha de entrega hasta liquidar (banner ya
   // existente en ventas/[id].tsx); el pickup del mismo día sigue con fecha
@@ -2493,6 +2510,16 @@ export function SaleBuilder({
     setCart((prev) => prev.filter((item) => item.productId !== productId));
   };
 
+  const applyCartPromotionChange = (productId: number, promotionId: number) => {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.productId === productId
+          ? selectCartLinePromotion(item, promotionId)
+          : item,
+      ),
+    );
+  };
+
   const handleConfirmDiscountInvalidation = async () => {
     const mutation = pendingDiscountMutation;
     const request = resumeSaleData?.discountRequest;
@@ -2527,6 +2554,8 @@ export function SaleBuilder({
       applyCartQtyChange(mutation.productId, mutation.delta);
     } else if (mutation.kind === "remove") {
       applyRemoveFromCart(mutation.productId);
+    } else if (mutation.kind === "promotion") {
+      applyCartPromotionChange(mutation.productId, mutation.promotionId);
     } else if (mutation.kind === "add") {
       commitAddToCart();
     } else {
@@ -2573,6 +2602,17 @@ export function SaleBuilder({
       return;
     }
     applyRemoveFromCart(productId);
+  };
+
+  const handleCartPromotionChange = (
+    productId: number,
+    promotionId: number,
+  ) => {
+    if (isApprovedSpecialDiscount) {
+      setPendingDiscountMutation({ kind: "promotion", productId, promotionId });
+      return;
+    }
+    applyCartPromotionChange(productId, promotionId);
   };
 
   const handleQtyChange = (sourceKey: string, delta: number) => {
@@ -2688,7 +2728,10 @@ export function SaleBuilder({
   );
 
   const cartPriceKey = cart
-    .map((item) => `${item.productId}:${item.quantity}`)
+    .map(
+      (item) =>
+        `${item.productId}:${item.quantity}:${item.selectedPromotionId ?? ""}`,
+    )
     .join(",");
   const debouncedCartPriceKey = useDebouncedValue(cartPriceKey, 200);
 
@@ -2740,6 +2783,9 @@ export function SaleBuilder({
           items: cart.map((item) => ({
             product_id: item.productId,
             quantity: item.quantity,
+            ...(item.selectedPromotionId != null
+              ? { promotion_id: item.selectedPromotionId }
+              : {}),
           })),
         });
         if (isCancelled()) return;
@@ -4785,6 +4831,7 @@ export function SaleBuilder({
                       )}
                       onRemove={handleRemoveFromCart}
                       onQtyChange={handleCartQtyChange}
+                      onPromotionChange={handleCartPromotionChange}
                     />
                   ))}
                 </Stack>
@@ -5409,6 +5456,7 @@ export function SaleBuilder({
                       </Typography>
 
                       {effectiveDeliveryBranch &&
+                        !isSameDayPickup &&
                         hasStockAtDeliveryBranch === undefined && (
                           <Typography variant="caption" color="text.secondary">
                             Verificando existencia en esta sucursal...

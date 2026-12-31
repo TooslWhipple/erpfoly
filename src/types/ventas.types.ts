@@ -119,6 +119,16 @@ export interface ProductDetail {
   isDiscontinued?: boolean;
 }
 
+/** Promoción que el renglón puede usar con el tipo de venta actual. */
+export interface CartItemPromotion {
+  id: number;
+  name: string;
+  /** Porcentaje, 0–100. */
+  discountRate: number;
+  /** Descuento de todo el renglón, no por pieza. */
+  discountAmount: number;
+}
+
 export interface CartItem {
   productId: number;
   sku: string;
@@ -138,6 +148,12 @@ export interface CartItem {
    */
   backorderedQuantity: number;
   isDiscontinued?: boolean;
+  /** Elegida por el vendedor; null o vacía = la de mayor descuento. */
+  selectedPromotionId?: number | null;
+  /** La que se está aplicando al precio. */
+  promotionId?: number | null;
+  /** Disponibles, de mayor a menor descuento. Vacío hasta cotizar. */
+  promotions?: CartItemPromotion[];
 }
 
 export type NewSaleView = "form" | "search" | "product-detail" | "checkout";
@@ -150,6 +166,7 @@ export interface SaleDetailItem {
   listPrice?: number;
   discountAmount: number;
   totalAmount: number;
+  selectedPromotionId?: number | null;
   cancelledAt?: string | null;
   inventorySources: InventorySource[];
   product: {

@@ -103,6 +103,21 @@ export interface SaleCartItemProps {
   onPromotionChange: (productId: number, promotionId: number) => void;
 }
 
+function CartItemLowRotationDiscount({ item }: { item: CartItem }) {
+  if (!item.lowRotation) return null;
+  return (
+    <PromotionField>
+      <Typography variant="caption" color="text.secondary" display="block">
+        Baja rotación
+      </Typography>
+      <Typography variant="body2">
+        {item.lowRotation.discountRate}% (-
+        {formatCurrency(item.lowRotation.discountAmount)}) · Se aplica siempre
+      </Typography>
+    </PromotionField>
+  );
+}
+
 function CartItemPromotionSelect({
   item,
   onChange,
@@ -318,12 +333,15 @@ export function SaleCartItemRow({
       )}
 
       {!isCajeroMode && (
-        <CartItemPromotionSelect
-          item={item}
-          onChange={(promotionId) =>
-            onPromotionChange(item.productId, promotionId)
-          }
-        />
+        <>
+          <CartItemLowRotationDiscount item={item} />
+          <CartItemPromotionSelect
+            item={item}
+            onChange={(promotionId) =>
+              onPromotionChange(item.productId, promotionId)
+            }
+          />
+        </>
       )}
 
       <BackorderChip

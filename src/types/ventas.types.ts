@@ -129,6 +129,12 @@ export interface CartItemPromotion {
   discountAmount: number;
 }
 
+/** Descuento por baja rotación: se aplica siempre, antes de la promoción. */
+export type CartItemLowRotation = Pick<
+  CartItemPromotion,
+  "discountRate" | "discountAmount"
+>;
+
 export interface CartItem {
   productId: number;
   sku: string;
@@ -154,6 +160,7 @@ export interface CartItem {
   promotionId?: number | null;
   /** Disponibles, de mayor a menor descuento. Vacío hasta cotizar. */
   promotions?: CartItemPromotion[];
+  lowRotation?: CartItemLowRotation | null;
 }
 
 export type NewSaleView = "form" | "search" | "product-detail" | "checkout";
